@@ -6,6 +6,7 @@ Usage:
     python -m src features   # Stage 3 — build features.parquet
     python -m src check      # Leakage check on features.parquet
     python -m src explore    # Exploratory analysis
+    python -m src fixtures   # Upcoming fixtures in the betting scope
 """
 import logging
 import sys
@@ -27,6 +28,7 @@ STAGES = {
     "poisson":  "src.models",
     "negbin":   "src.models",
     "lgbm":     "src.models",
+    "fixtures": "src.fixtures",
 }
 
 
@@ -55,6 +57,8 @@ def main() -> None:
         from src.baseline import run
     elif stage in ("poisson", "negbin"):
         from src.models import run
+    elif stage == "fixtures":
+        from src.fixtures import run
     elif stage == "lgbm":
         from src.models import run_lgbm as run
 

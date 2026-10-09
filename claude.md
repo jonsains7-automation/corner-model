@@ -48,12 +48,25 @@ output/           plots, metrics, model artefacts
 ## Data source
 football-data.co.uk season CSVs.
 URL pattern: `https://www.football-data.co.uk/mmz4281/{season}/{league}.csv`
-Leagues: E0, E1, E2, D1, SP1, I1, F1
-Seasons: 1718 through 2425
+Leagues: E0, E1, E2, E3, D1, SP1, I1, F1
+Seasons: 1718 through 2627
 
 Key columns: Date, HomeTeam, AwayTeam, FTHG, FTAG, HC, AC, HS, AS, HST, AST
 `HC`/`AC` are home/away corners — these are the targets.
 Encoding is `latin-1`. Dates are `dayfirst=True`.
+
+Also carried into the parquet but **not** used as features: HF/AF (fouls),
+HY/AY (yellows), Referee. They are game-state proxies worth testing, but
+rule 1 requires a leakage comment and a measured result before any of them
+earns a place in the feature matrix. Referee is absent from D1/F1/I1/SP1 —
+only the English divisions publish it, so expect NaNs there by design.
+
+Seasons still in progress are listed in `LIVE_SEASONS` and re-downloaded on
+every ingest; finished seasons are skipped once on disk.
+
+Upcoming fixtures: `https://www.football-data.co.uk/fixtures.csv` — a rolling
+~4-day horizon across 22 divisions. Note its first column header carries a
+UTF-8 BOM, so read it with `utf-8-sig` or `Div` silently won't resolve.
 
 ## Modelling approach
 Two count models (home corners, away corners) sharing one feature matrix.

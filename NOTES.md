@@ -11,6 +11,34 @@ Update this file whenever a question is opened or closed — do not let it drift
   match rates. Needs investigation before trusting the model on extreme
   handicap lines. See resolved item below for the full calibration run.
 
+  **Those two figures are now stale** (2026-10-09): they were measured on the
+  pre-E3 dataset at n=2798, and validation is now n=3368 with League 2
+  included. `alpha` moved 0.077394 → 0.076336 and `rho` −0.193258 →
+  −0.188445, so the tail must be re-measured before it is fixed, and the
+  0.07911 acceptance bar rebaselines to **0.078778**. The binned alpha/rho
+  investigation is unaffected in design — only its inputs change.
+
+- **`metrics.json` holds two unrefreshable pre-E3 entries.** `poisson_glm` and
+  `poisson_glm_no_share` are written by no code path in the current `src/` —
+  orphans from a deleted earlier model, scored on n=2798 before League 2
+  existed. Every other label has been re-scored on n=3368. They still print
+  in the leaderboard, where their deltas against the new baseline are
+  meaningless. Left in place rather than deleted (the full pre-E3 set is
+  snapshotted at `output/pre_e3_baseline/`); decide whether to prune them or
+  resurrect the model that produced them.
+
+- **`lgbm_negbin_copula` now edges `negbin_copula`** — 0.078771 vs 0.078778
+  post-E3, having *lost* 0.079253 vs 0.079112 pre-E3. The gap is 7e-6, which
+  is noise, not a result, and is not grounds for switching the production
+  model. Noted only so the flip isn't mistaken for a finding later.
+
+- **Fouls / cards / referee are ingested but unused.** `HF`/`AF`, `HY`/`AY`
+  and `Referee` now land in `matches.parquet` and are deliberately absent from
+  the feature matrix (confirmed in the `features` stage output). Whether they
+  earn a place is an open, measured question; rule 1 requires a leakage
+  comment on each before it goes in. `Referee` is NaN for D1/F1/I1/SP1 by
+  design — only the English divisions publish it.
+
 - **Q6/Q7 notebook outputs are now stale.** The 2025/26 season data
   addition (see resolved item below) changed team histories materially
   (e.g. Southampton relegated to E1) — the executed outputs currently in
@@ -19,6 +47,92 @@ Update this file whenever a question is opened or closed — do not let it drift
   those cells to refresh.
 
 ## Resolved
+
+- **Project isolated, environment rebuilt, data refreshed.** (2026-10-09)
+  Three things that all had to happen before anything else could.
+
+  *Isolation.* The project lived in `.gemini/antigravity/scratch/corner-model`
+  — inside another tool's scratch directory, with **zero git commits**, so
+  every file was one cleanup away from gone. Now at
+  `OneDrive/Documents/code/corner-model`, OneDrive-backed, history intact, and
+  the parent golf repo's `.gitignore` excludes it (verified with
+  `git check-ignore -v`) so it can't be swept into that repo's history.
+
+  *Environment.* Nothing ran at all. The project used the shared Miniconda
+  base env: Python 3.9.7 (claude.md specifies 3.11+) with numpy 2.0.2 against
+  pandas/statsmodels/lightgbm/matplotlib built for numpy 1.x — all four died
+  on import with "numpy.dtype size changed". Now a dedicated conda env
+  `corner-model` on **Python 3.11.17**, with `requirements.txt` pinning the
+  stack. Full pipeline re-runs end to end: ingest → reshape → features →
+  check → baseline → negbin → lgbm.
+
+  *Data.* Added `E3` (League 2) to `LEAGUES` and `"2627"` to `SEASONS`, plus a
+  new `LIVE_SEASONS` list that `download_csvs()` re-fetches every run.
+  Previously any file already on disk was skipped, which is right for a
+  finished season and wrong for one in progress: current form would freeze at
+  whenever the file first landed, and current form is exactly what the fixture
+  predictions are built from. Verified — a second ingest re-downloads the 8
+  live files and leaves the finished seasons' mtimes untouched.
+
+  `matches.parquet` went from 7 leagues to 8 and now holds **31,286 matches to
+  2026-10-03** (E3 contributes 4,958). Leakage check passes, including on an
+  E3 row. Post-refresh validation leaderboard (n=3368, was n=2798):
+
+  | label | pre-E3 | post-E3 |
+  |---|---|---|
+  | baseline_naive | 0.085962 | 0.085015 *(n=3408)* |
+  | negbin_independent | 0.080490 | 0.080100 |
+  | negbin_copula | 0.079112 | **0.078778** |
+  | poisson_copula | 0.079112 | 0.078778 |
+  | lgbm_negbin_copula | 0.079253 | 0.078771 |
+
+  Pre-E3 numbers and the old calibration table are preserved under
+  `output/pre_e3_baseline/` — `evaluate.log_metrics` overwrites each label in
+  place, so without that copy they would have been unrecoverable.
+
+  E3 was a hard prerequisite, not a nice-to-have: **7 of the 72 teams** in the
+  current E1/E2/E3 fixture round (Barnet, Chesterfield, Colchester, Grimsby,
+  Newport County, Salford, York) have no history in any other division, so
+  `predict_match` would have raised on every fixture involving them. Its
+  league coefficient is insignificant (p=0.11/0.11) — League 2 corner rates
+  aren't distinguishable from the D1 reference, which is a finding, not a
+  problem.
+
+  Side effects worth knowing: **`scikit-learn` had to be installed.**
+  `models.py` uses `lgb.LGBMRegressor`, and lightgbm's sklearn API raises
+  `LightGBMError` without it, so it was always a real requirement of
+  committed code — merely absent from the stack list in claude.md and from
+  `requirements.txt`. The `lgbm` stage was dead until it was added. Also
+  removed the deprecated `infer_datetime_format` argument from `ingest.py`.
+  Date integrity checked per season: zero nulls, every season inside its own
+  window bar 1920, which genuinely ran to 2020-08-02 (COVID).
+
+- **Upcoming fixtures feed.** (2026-10-09) New `src/fixtures.py` and a
+  `python -m src fixtures` stage. Source is
+  `https://www.football-data.co.uk/fixtures.csv` — same publisher as the
+  historical season CSVs, which is the point: team-name spellings agree with
+  the training data, so fixtures join to history with **zero unmatched across
+  all 72 teams** and no mapping table is needed. 199 fixtures across 22
+  divisions on a rolling ~4-day horizon; 36 in the E1/E2/E3 betting scope, all
+  36 priceable.
+
+  Gotcha, now covered by a regression test: the file ships a **UTF-8 BOM on
+  its first column header**, so decoded as anything but `utf-8-sig` the `Div`
+  column becomes `﻿Div` and every reference to it raises `KeyError`.
+
+  `load_fixtures()` annotates rather than filters — a fixture the model can't
+  price keeps its row and gains an `unpriceable_reason`, so it stays visible
+  in the interface instead of silently disappearing. Spot-checked
+  `predict_match` across all three divisions (West Ham v QPR E1, Mansfield v
+  Bromley E2, York v Northampton E3): all return distributions summing to
+  exactly 1.000000.
+
+  First tests in the project: `tests/test_fixtures.py`, 6 passing, all
+  offline. One caught a real defect while being written — the
+  unparseable-date guard was dead code, because pandas raises
+  `DateParseError` rather than yielding `NaT`, so a bad feed surfaced an
+  opaque pandas error naming only the first bad row. It now coerces first and
+  reports every offending row with its division and teams.
 
 - **Added 2025/26 season data.** (2026-07-22) `SEASONS` in `src/config.py`
   now includes `"2526"` (was capped at `"2425"`). Ran `ingest` → `reshape`

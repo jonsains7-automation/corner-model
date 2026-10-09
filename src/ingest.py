@@ -7,29 +7,44 @@ from urllib.error import HTTPError
 import pandas as pd
 
 from src.config import (
-    BASE_URL, LEAGUES, SEASONS, KEY_COLS,
+    BASE_URL, LEAGUES, SEASONS, LIVE_SEASONS, KEY_COLS,
     RAW_DIR, PROCESSED_DIR, MATCHES_PARQUET,
 )
 
 log = logging.getLogger(__name__)
 
 
-def download_csvs() -> None:
-    """Download league/season CSVs to data/raw/. Skip files already present."""
+def download_csvs(force_live: bool = True) -> None:
+    """Download league/season CSVs to data/raw/.
+
+    Finished seasons are skipped once on disk — they never change, and
+    re-fetching ~70 static files every run is pointless.
+
+    Seasons in LIVE_SEASONS are ALWAYS re-fetched (unless force_live=False).
+    Their CSVs grow as matches are played, so the skip-if-exists rule that is
+    right for history is wrong for them: it would freeze current form at
+    whenever the file first landed, and current form is precisely what the
+    fixture predictions are built from.
+    """
     RAW_DIR.mkdir(parents=True, exist_ok=True)
     for season in SEASONS:
+        is_live = season in LIVE_SEASONS
         for league in LEAGUES:
             dest = RAW_DIR / f"{league}_{season}.csv"
-            if dest.exists():
+            if dest.exists() and not (is_live and force_live):
                 log.debug("already on disk: %s", dest.name)
                 continue
             url = BASE_URL.format(season=season, league=league)
-            log.info("downloading %s", url)
+            log.info("downloading %s%s", url, "  (live season)" if is_live else "")
             try:
                 with urlopen(url) as resp:
-                    dest.write_bytes(resp.read())
+                    body = resp.read()
             except HTTPError as exc:
                 log.warning("HTTP %s for %s — skipping", exc.code, url)
+                continue
+            # Only overwrite once the fetch succeeded, so a bad response can't
+            # truncate a good file we already hold.
+            dest.write_bytes(body)
 
 
 def _read_one(path: str) -> pd.DataFrame:
@@ -61,10 +76,12 @@ def build_matches() -> tuple[pd.DataFrame, int]:
     combined = pd.concat(frames, ignore_index=True)
     log.info("rows after concat: %d", len(combined))
 
-    # Parse dates
-    combined["Date"] = pd.to_datetime(
-        combined["Date"], dayfirst=True, infer_datetime_format=True
-    )
+    # Parse dates. dayfirst=True is required: the source writes d/m/Y, and
+    # some seasons use 2-digit years while others use 4, so no single explicit
+    # format covers the set -- pandas falls back to per-element parsing, which
+    # is slow but correct here. (`infer_datetime_format` was dropped: pandas
+    # deprecated it, its strict behaviour is now the default.)
+    combined["Date"] = pd.to_datetime(combined["Date"], dayfirst=True)
 
     # Track rows dropped for null corners
     mask_null_corners = combined["HC"].isna() | combined["AC"].isna()

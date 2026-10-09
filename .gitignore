@@ -8,3 +8,8 @@ __pycache__/
 # Rebuildable pipeline artifacts — regenerate via `python -m src <stage>`
 # (data/raw is kept: it's the downloaded source data, never modified)
 data/processed/*.parquet
+
+# Rolling fixtures cache: re-fetched every run and rewritten daily as the
+# ~4-day horizon moves, so tracking it would churn the history for no gain.
+# Unlike the season CSVs beside it, this is not stable source data.
+data/raw/fixtures.csv
