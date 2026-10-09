@@ -36,6 +36,32 @@ Update this file whenever a question is opened or closed — do not let it drift
   is noise, not a result, and is not grounds for switching the production
   model. Noted only so the flip isn't mistaken for a finding later.
 
+- **Cloudflare hardened after ~10 page loads in an hour; the −2 line is
+  unverified.** (2026-10-09) The scraper works: it read the Corner Handicap
+  ladder twice, correctly assigning both columns. But the ladder opens showing
+  only the five shortest prices per side (all *positive* handicaps), and the
+  "Show More" scoping bug was only fixed on the last attempt — by which point
+  the challenge no longer self-clears within 25s and wants human interaction.
+  Scraping was stopped for the day rather than retried, per the design.
+
+  So the plan's verification case — **West Ham −2 at best 11/10 vs bet365's
+  10/11** — is still unconfirmed. What *is* confirmed: the grid is best-price
+  (class `ExpanderBestOddsColumn`), the positive half of the ladder parses
+  correctly, and the fractional→decimal conversion is right.
+
+  To finish it: open the fixture page once in the headed profile at
+  `data/browser_profile/`, clear the challenge by hand (the cookie persists),
+  then run `fetch_corner_ladder(..., use_cache=False)` and check the −2 line.
+  Expect the negative lines to appear only after the scoped `_show_more` runs.
+
+- **Bookmaker name is not captured by the scraper.** The best-odds grid shows
+  the price but not who offers it; that needs the per-selection panel, a click
+  per line, which is a tenfold increase in interactions for a field that is
+  nice to have. `bookmaker` therefore comes back empty from
+  `parse_corner_ladder` while the price is still the best available. The
+  manual paste path does capture it. Worth revisiting only if a flagged price
+  turns out to be hard to locate in practice.
+
 - **Fouls / cards / referee are ingested but unused.** `HF`/`AF`, `HY`/`AY`
   and `Referee` now land in `matches.parquet` and are deliberately absent from
   the feature matrix (confirmed in the `features` stage output). Whether they
