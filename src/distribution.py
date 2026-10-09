@@ -156,11 +156,22 @@ def diff_dist_copula(
     alpha: float,
     rho: float,
     n_sim: int = 20_000,
+    alpha_a: float | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Corner-difference distribution via Gaussian copula over NB2 marginals.
 
-    HC ~ NB2(mu_h, alpha) and AC ~ NB2(mu_a, alpha) with joint dependence
+    HC ~ NB2(mu_h, alpha) and AC ~ NB2(mu_a, alpha_a) with joint dependence
     induced by a Gaussian copula with correlation rho.
+
+    `alpha_a` defaults to `alpha`, i.e. one dispersion shared by both
+    marginals, which is the original behaviour. Pass it explicitly to give the
+    away marginal its own dispersion -- NegBinGLM estimates alpha_h and
+    alpha_a separately and they differ by ~19%, so averaging them (as the
+    caller used to) discards something the model already knows. See
+    `src/tail_diagnostics.py`: alpha_a rises steeply with the predicted gap
+    (corr +0.95) while alpha_h falls, so the average is worst exactly where
+    the two diverge most -- high-gap fixtures, which is where diff >= +5
+    outcomes concentrate.
 
     Algorithm (simulation):
       1. Draw z ~ BVN(0, [[1, rho], [rho, 1]]) — correlated standard normals.
@@ -171,9 +182,11 @@ def diff_dist_copula(
     NB2 parameterisation: Var(y) = mu + alpha * mu^2.  alpha → 0 recovers
     Poisson.  The searchsorted PPF is exact (no floating-point PPF inversion).
 
-    alpha : shared NB2 dispersion for HC and AC marginals.
+    alpha : NB2 dispersion for the HC marginal (and AC too, unless alpha_a).
     rho   : Pearson residual correlation (from estimate_rho on training data).
     """
+    alpha_a = alpha if alpha_a is None else alpha_a
+
     rng = np.random.default_rng(_RNG_SEED)
     z = rng.multivariate_normal([0.0, 0.0], [[1.0, rho], [rho, 1.0]], n_sim)
     u1 = _norm.cdf(z[:, 0])
@@ -181,7 +194,7 @@ def diff_dist_copula(
 
     max_k = max(60, int((mu_h + mu_a) * 5))
     cdf_h = _nb2_cdf_grid(np.array([mu_h]), alpha, max_k)[0]   # (max_k+1,)
-    cdf_a = _nb2_cdf_grid(np.array([mu_a]), alpha, max_k)[0]
+    cdf_a = _nb2_cdf_grid(np.array([mu_a]), alpha_a, max_k)[0]
 
     hc_sim = np.searchsorted(cdf_h, u1, side="left").clip(0, max_k)
     ac_sim = np.searchsorted(cdf_a, u2, side="left").clip(0, max_k)
@@ -207,6 +220,7 @@ def diff_dist_copula_batch(
     rho: float,
     n_sim: int = 20_000,
     _chunk: int = 300,
+    alpha_a: float | None = None,
 ) -> np.ndarray:
     """Gaussian copula evaluation across N matches, chunked for memory.
 
@@ -222,10 +236,14 @@ def diff_dist_copula_batch(
     histogramming still loop match-by-match — not embarrassingly
     vectorised, just batched.
 
-    alpha : shared NB2 dispersion for both marginals.
+    alpha : NB2 dispersion for the HC marginal (and AC too, unless alpha_a).
     rho   : Pearson residual correlation.
     _chunk: matches processed per iteration (tune for memory vs speed).
+    alpha_a: optional separate dispersion for the AC marginal; defaults to
+        `alpha`. See `diff_dist_copula` for why this matters.
     """
+    alpha_a = alpha if alpha_a is None else alpha_a
+
     N = len(mu_h_arr)
     n_diffs = len(DIFF_SUPPORT)
     support_min = int(DIFF_SUPPORT[0])
@@ -246,7 +264,7 @@ def diff_dist_copula_batch(
 
         # CDF grids: (chunk, max_k+1)
         cdf_h = _nb2_cdf_grid(mu_h_arr[start:end], alpha, max_k)
-        cdf_a = _nb2_cdf_grid(mu_a_arr[start:end], alpha, max_k)
+        cdf_a = _nb2_cdf_grid(mu_a_arr[start:end], alpha_a, max_k)
 
         # PPF via searchsorted: for each match, find smallest k with CDF(k) >= u
         hc_sim = np.empty((n_sim, chunk), dtype=np.int32)

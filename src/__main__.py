@@ -7,6 +7,8 @@ Usage:
     python -m src check      # Leakage check on features.parquet
     python -m src explore    # Exploratory analysis
     python -m src fixtures   # Upcoming fixtures in the betting scope
+    python -m src tail       # Diagnose the >=+5 tail miscalibration
+    python -m src tailfix    # A/B the tail fix (shared vs split alpha)
 """
 import logging
 import sys
@@ -29,6 +31,10 @@ STAGES = {
     "negbin":   "src.models",
     "lgbm":     "src.models",
     "fixtures": "src.fixtures",
+    "tail":     "src.tail_diagnostics",
+    "tailfix":  "src.tail_fix",
+    "tailsweep":"src.tail_sweep",
+    "trainwin": "src.train_window",
 }
 
 
@@ -59,6 +65,14 @@ def main() -> None:
         from src.models import run
     elif stage == "fixtures":
         from src.fixtures import run
+    elif stage == "tail":
+        from src.tail_diagnostics import run
+    elif stage == "tailfix":
+        from src.tail_fix import run
+    elif stage == "tailsweep":
+        from src.tail_sweep import run
+    elif stage == "trainwin":
+        from src.train_window import run
     elif stage == "lgbm":
         from src.models import run_lgbm as run
 

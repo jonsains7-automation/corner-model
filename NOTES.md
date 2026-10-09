@@ -5,18 +5,22 @@ Update this file whenever a question is opened or closed — do not let it drift
 
 ## Open
 
-- **≥+5 bucket underestimated by negbin_copula.** Predicted 19.60% vs
-  observed 22.77% (3.16pp off) on validation — the only miscalibrated
-  bucket. Possibly a too-thin tail from constant rho/alpha across all
-  match rates. Needs investigation before trusting the model on extreme
-  handicap lines. See resolved item below for the full calibration run.
+- **≥+5 tail: diagnosed, partly fixed, residual accepted — awaiting a
+  decision on the training window.** (2026-10-09) Full chain of evidence in
+  the Resolved section below. Short version: the cause is **two
+  behind-closed-doors COVID seasons inside `TRAIN_SEASONS`**, not the copula.
+  Dropping 2021 and 2122 from the fit improves the gap bias, the tail miss
+  *and* mean RPS simultaneously, but it changes a split documented in
+  `claude.md`, so it is not applied yet. Options on the table: hard exclusion,
+  recency weighting, or an explicit crowd/season term. **Decision needed from
+  Jon before `TRAIN_SEASONS` changes.**
 
-  **Those two figures are now stale** (2026-10-09): they were measured on the
-  pre-E3 dataset at n=2798, and validation is now n=3368 with League 2
-  included. `alpha` moved 0.077394 → 0.076336 and `rho` −0.193258 →
-  −0.188445, so the tail must be re-measured before it is fixed, and the
-  0.07911 acceptance bar rebaselines to **0.078778**. The binned alpha/rho
-  investigation is unaffected in design — only its inputs change.
+  Residual after the best window: tail miss −0.0214 (from −0.0268), gap bias
+  −0.1445 (from −0.2337). Not closed. Part of the remainder is that the
+  validation season itself is an outlier — 2023-24's gap of 1.099 is the
+  highest of any season in the dataset, so a model fit on anything else is
+  biased low against it almost by definition. Chasing that last piece by
+  inflating variance is specifically rejected (see `tail_sweep` below).
 
 - **`metrics.json` holds two unrefreshable pre-E3 entries.** `poisson_glm` and
   `poisson_glm_no_share` are written by no code path in the current `src/` —
@@ -47,6 +51,74 @@ Update this file whenever a question is opened or closed — do not let it drift
   those cells to refresh.
 
 ## Resolved
+
+- **What actually causes the ≥+5 underestimate: COVID seasons in the
+  training set.** (2026-10-09) Four diagnostics, three of which were negative
+  results that ruled the copula out. Recorded in full because the negative
+  results are what make the positive one credible.
+
+  *1. rho is exonerated* (`src/tail_diagnostics.py`, `python -m src tail`).
+  Re-estimated alpha and rho inside quintile bins of predicted total rate
+  (`mu_h+mu_a`) and predicted gap (`mu_h−mu_a`), on TRAIN only. rho varies by
+  9–19% of its mean, non-monotonically, |corr| ≤ 0.42. Holding it global is
+  defensible — the original suspicion in the plan does not survive the data.
+
+  *2. alpha is not one parameter, but splitting it changes nothing*
+  (`src/tail_fix.py`, `python -m src tailfix`). `alpha_a` rises monotonically
+  with the gap (0.0675 → 0.1083, **corr +0.954**) while `alpha_h` falls with
+  the total (corr −0.915) — they move in opposite directions, and `NegBinGLM`
+  averages them for the copula despite estimating them separately and them
+  differing 17.5% globally. Fixing that (`diff_dist_copula` and
+  `..._batch` now take an optional `alpha_a`) moved the tail miss from
+  −0.0267 to **−0.0268** — i.e. nothing. The 17.5% spread is too small a
+  perturbation to matter. The acceptance gate refused to log it and
+  `negbin_copula` was left untouched. The parameter was kept anyway: it stops
+  the copula discarding something the model already knows, it is needed if
+  alpha is ever made rate-dependent, and the default path is byte-identical
+  to the old behaviour (asserted).
+
+  *3. It is a shift, not skew, and widening is the wrong medicine*
+  (`src/tail_sweep.py`, `python -m src tailsweep`). The miss is roughly
+  uniform across gap bins (−1.3, −3.5, −4.6, −1.9, −2.0pp), not concentrated
+  where the gap is large. Observed diff has **essentially zero skew** (+0.06
+  train, −0.04 val), so the asymmetry between tails — P(≥+5)=0.219 vs
+  P(≤−5)=0.104 — is the distribution being *shifted right*, not skewed. A
+  20-point sweep over alpha × rho shows the tail *can* be closed with
+  rho=−0.60, but that inflates variance to paper over a shifted mean: it
+  would widen both tails and overstate uncertainty on every line. Rejected as
+  a fudge.
+
+  *4. The real cause.* The model is unbiased on TRAIN by construction (gap
+  bias +0.0000) and biased on VAL: predicted gap **0.8655 vs actual 1.0992**,
+  a −0.2337 corner shift. Home corner dominance per season:
+
+  | 1718 | 1819 | 1920 | **2021** | **2122** | 2223 | 2324 *(val)* | 2425 | 2526 |
+  |---|---|---|---|---|---|---|---|---|
+  | 0.978 | 1.001 | 0.896 | **0.459** | **0.781** | 0.966 | 1.099 | 0.959 | 1.041 |
+
+  2020-21 was played behind closed doors and 2021-22 with partial crowds;
+  empty stadiums removed most of the home advantage. Both sit inside
+  `TRAIN_SEASONS` (1718–2223) and are a third of the training data, pulling
+  the fitted home effect down by about the observed bias. P(diff≥5) tracks
+  the gap across seasons almost exactly (0.159 in 2020-21, 0.219 in 2023-24),
+  which is why the tail is the bucket where the damage shows.
+
+  `src/train_window.py` (`python -m src trainwin`) refits on restricted
+  windows, all scored on the same validation season:
+
+  | train window | n | pred gap | gap bias | tail miss | mean RPS |
+  |---|---|---|---|---|---|
+  | all (current) | 19,254 | 0.8655 | −0.2337 | −0.0268 | 0.078770 |
+  | drop 2021 | 15,850 | 0.9188 | −0.1804 | −0.0232 | 0.078711 |
+  | **drop 2021+2122** | 12,435 | 0.9546 | −0.1445 | −0.0214 | **0.078661** |
+  | 2223 only | 3,422 | 1.0180 | −0.0812 | −0.0150 | 0.079012 |
+
+  Every COVID season removed improves gap bias, tail miss *and* RPS
+  simultaneously, while discarding up to 35% of the training rows. Only the
+  single-season window degrades RPS, from insufficient data. Excluding a
+  season from the fit raises no leakage or ordering question — every window
+  stays strictly earlier than validation — but it does change a split written
+  into `claude.md`, so it is **not applied**; see the open item.
 
 - **Project isolated, environment rebuilt, data refreshed.** (2026-10-09)
   Three things that all had to happen before anything else could.
