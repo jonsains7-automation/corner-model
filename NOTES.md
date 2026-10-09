@@ -52,6 +52,69 @@ Update this file whenever a question is opened or closed — do not let it drift
 
 ## Resolved
 
+- **How to read the oddschecker corner handicap ladder.** (2026-10-09)
+  Established against the live West Ham v QPR page at a cost of ~8 page loads
+  spread over an hour. Written down because every fact here was expensive and
+  none of it is guessable.
+
+  *The URL needs the league segment.* `/football/english/west-ham-v-qpr/winner`
+  404s; the real path is
+  `/football/english/championship/west-ham-v-qpr/winner`. `LEAGUE_PATHS` maps
+  E1→championship, E2→league-1, E3→league-2.
+
+  *The prices are not in the document.* The page ships a market **catalogue**
+  (`"ocMarketId":…,"marketTypeName":"Corner Handicap"` → id 3587562170 for
+  this fixture) but the market's odds container arrives **empty**
+  (`"3587562170":{}`), and `#market_header_<id>` is not in the DOM at all on
+  the default view. `market_ids()` parses the catalogue, which is the reliable
+  way to find the id — matching on visible text is not.
+
+  *Three interactions are required, in order.* (1) Select the **"Handicap
+  Betting"** filter tab — Corner Handicap is grouped under it and its header
+  does not exist until the tab is chosen. (2) Click
+  `#market_header_<id>`. (3) Exhaust **"Show More"**: the market opens showing
+  only the five shortest prices per column, which are all *positive*
+  handicaps — every negative line, i.e. everything worth backing a favourite
+  at, is hidden behind it.
+
+  *Clicks need a DOM-event fallback.* The filter tabs are duplicated ten times
+  across responsive toolbars, all `tabindex="-1"`, so Playwright's `.first`
+  resolves to a hidden copy and refuses to click. `_click_first_visible`
+  iterates to the visible one, then falls back to `dispatch_event("click")` —
+  needed in practice for the market header, which exists but fails the
+  visibility/stability check just after the tab switch.
+
+  *The grid is best price, not one bookmaker's.* The wrapper class is
+  `ExpanderBestOddsColumn` / `ExpanderBestOddsWrapper`. This answers the
+  question the plan left open, and it is the good outcome: one page load per
+  fixture yields the best price for the whole ladder. The **bookmaker name is
+  not in this view** — it needs the per-selection panel, a click per line,
+  which is not worth the footprint. So `bookmaker` comes back empty while the
+  price is still the best available. The manual paste fallback does capture
+  the bookmaker, since a human can see it.
+
+  *Structure, for the parser.* Column headers are
+  `ExpanderBestOddsColumnHeader` in order, then one
+  `ExpanderBestOddsColumn_*` per team, each holding
+  `MarketExpanderBetWrapper` rows of
+  `<p class=MarketExpanderBetName>+5</p><button>1/33</button>`. Sides are
+  assigned **from the header text**, never from column position, so a page
+  rendering away-first cannot silently invert every selection. All class
+  suffixes are build hashes (`ExpanderBestOddsColumn_etjj2kj`), so every
+  selector matches the prefix via `[class*=...]`. Parsed with regex rather
+  than adding an HTML library outside the stack in claude.md.
+
+  *Compliance.* No robots-disallowed path is used: the expansion's data comes
+  from `api.oddschecker.com`, a different host from the `www` one robots.txt
+  governs, and `/ajax-page/`, `*/view-all-markets/*` and `/search*` are
+  refused outright by `assert_robots_allowed` on every navigation.
+
+  *Cloudflare.* Plain `requests` gets 403. A headed persistent-profile browser
+  works. The managed challenge appears mid-navigation and clears itself in a
+  few seconds, so checking for the interstitial at `domcontentloaded`
+  misreports a working page as blocked — `_settle_challenge` waits up to 25s
+  for the one navigation in flight, which is not a retry.
+
 - **What actually causes the ≥+5 underestimate: COVID seasons in the
   training set.** (2026-10-09) Four diagnostics, three of which were negative
   results that ruled the copula out. Recorded in full because the negative

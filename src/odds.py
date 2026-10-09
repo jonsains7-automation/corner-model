@@ -250,6 +250,69 @@ class OddscheckerSession:
         except Exception as exc:  # noqa: BLE001
             log.warning("league warm-up for %s failed (continuing): %s", div, exc)
 
+    def fetch_corner_ladder(self, home: str, away: str, div: str,
+                            use_cache: bool = True) -> dict:
+        """Match page with the Corner Handicap market expanded.
+
+        The market's odds are NOT in the initial document -- its container
+        arrives empty (`"<marketId>":{}`) and the page fetches the prices when
+        the market is expanded. So the ladder can only be read after a click.
+
+        That click is an ordinary user interaction on an allowed page, and the
+        resulting fetch goes to `api.oddschecker.com`, a different host from
+        the one `robots.txt` governs. The disallowed `/ajax-page/` and
+        `*/view-all-markets/*` routes are not used, and the robots guard on
+        every navigation still refuses them.
+
+        Cached under a distinct key, because the expanded page is a different
+        artefact from the bare one.
+        """
+        url = match_url(home, away, div)
+        cache_key = url + "#corner-handicap"
+        if use_cache:
+            cached = cache_read(cache_key)
+            if cached and not cached["stale"]:
+                log.info("cache hit (%.0f min old) %s v %s ladder",
+                         cached["age_minutes"], home, away)
+                return cached
+
+        assert_robots_allowed(url)
+        self._budget()
+        page = self._ctx.new_page()
+        try:
+            self.requests_made += 1
+            log.info("GET (%d/%d) %s  [corner ladder]",
+                     self.requests_made, self.max_requests, url)
+            resp = page.goto(url, wait_until="domcontentloaded", timeout=45_000)
+            status = resp.status if resp else 0
+            if status in (403, 429):
+                raise OddsBlocked(f"HTTP {status} on {url} -- challenged.")
+            if status != 200:
+                raise OddsBlocked(f"HTTP {status} on {url}")
+            _settle_challenge(page, url)
+
+            if not _expand_market(page, "Corner Handicap"):
+                raise OddsBlocked(
+                    f"could not expand the Corner Handicap market on {url}. "
+                    "The market may not be offered for this fixture, or the "
+                    "page layout changed. Use the manual paste fallback."
+                )
+            page.wait_for_timeout(3000)
+            # The market opens showing only the five shortest prices per
+            # column, which are all positive handicaps. The negative lines --
+            # the ones actually worth betting on a favourite -- are behind
+            # "Show More", so it has to be exhausted, scoped to this market.
+            mid = market_ids(page.content()).get("Corner Handicap")
+            if mid:
+                _show_more(page, mid)
+            else:
+                log.warning("  no Corner Handicap market id; cannot expand "
+                            "the ladder past the first five lines")
+            page.wait_for_timeout(1500)
+            return cache_write(cache_key, page.content())
+        finally:
+            page.close()
+
     def fetch_match(self, home: str, away: str, div: str,
                     use_cache: bool = True) -> dict:
         url = match_url(home, away, div)
@@ -308,6 +371,249 @@ def _settle_challenge(page, url: str) -> str:
         f"browser profile at {BROWSER_PROFILE_DIR} to clear it by hand, then "
         "re-run; the clearance cookie persists."
     )
+
+
+MARKET_FILTERS: dict[str, str] = {
+    # From the page's own market catalogue: each market declares the filter
+    # tab it lives under, and Corner Handicap is under "Handicap Betting".
+    # It is NOT visible on the default view, so the tab has to be selected
+    # before the market header exists to click -- which is why a direct click
+    # on the market name finds nothing.
+    "Corner Handicap": "Handicap Betting",
+    "Total Corners": "Stats Betting",
+    "Most Corners": "Stats Betting",
+}
+
+
+def market_ids(html: str) -> dict[str, str]:
+    """Map marketTypeName -> ocMarketId from the page's own market catalogue.
+
+    The catalogue is embedded in the document even for markets whose odds are
+    not, which makes it the reliable way to find the Corner Handicap market's
+    id. Its DOM nodes are `#market_header_<id>` (the clickable h2) and
+    `#<id>` (the hidden odds container).
+    """
+    pattern = (r'"ocMarketId":(\d+),"ocMarketSiblingId":\d+,'
+               r'"marketName":"[^"]*?","marketTypeName":"([^"]+)"')
+    return {m.group(2): m.group(1) for m in re.finditer(pattern, html)}
+
+
+def _click_first_visible(page, selector: str, what: str) -> bool:
+    """Click the first *visible* match of a selector.
+
+    Necessary because the filter tabs are duplicated across several toolbars
+    (responsive layouts) with only one rendered -- ten copies of 'Handicap
+    Betting' exist, all `tabindex="-1"`, and `.first` resolves to a hidden one
+    that Playwright then refuses to click.
+    """
+    loc = page.locator(selector)
+    try:
+        count = loc.count()
+    except Exception:  # noqa: BLE001
+        return False
+    for i in range(count):
+        el = loc.nth(i)
+        try:
+            if not el.is_visible():
+                continue
+            el.scroll_into_view_if_needed(timeout=4000)
+            el.click(timeout=4000)
+            log.info("  clicked %s (match %d/%d)", what, i + 1, count)
+            return True
+        except Exception:  # noqa: BLE001
+            continue
+
+    # The element can exist and still fail Playwright's visibility or
+    # stability checks -- mid-animation, or inside a container that has just
+    # been revealed. A direct DOM click dispatches to the real control and
+    # sidesteps that, which is appropriate only because the selector is the
+    # page's own id rather than a guess.
+    if count:
+        for i in range(count):
+            try:
+                loc.nth(i).dispatch_event("click", timeout=4000)
+                log.info("  clicked %s via DOM event (match %d/%d)",
+                         what, i + 1, count)
+                return True
+            except Exception:  # noqa: BLE001
+                continue
+
+    log.warning("  no clickable %s among %d match(es)", what, count)
+    return False
+
+
+def _select_filter(page, filter_name: str) -> bool:
+    """Select a market filter tab, revealing the markets grouped under it."""
+    ok = _click_first_visible(
+        page, f'button:text-is("{filter_name}")', f"filter {filter_name!r}")
+    if ok:
+        page.wait_for_timeout(2500)
+    return ok
+
+
+def _expand_market(page, market_name: str) -> bool:
+    """Click a market header open. Returns False if it can't be found.
+
+    Selects the market's filter tab first where one is known: markets are
+    grouped under tabs ("Handicap Betting", "Stats Betting", ...) and a market
+    outside the default group has no header in the DOM until its tab is
+    chosen.
+
+    Several click strategies because the header is a styled <h2> acting as a
+    button and the structure is not guaranteed; a layout change should degrade
+    to the paste fallback rather than crash the run.
+    """
+    filter_name = MARKET_FILTERS.get(market_name)
+    if filter_name:
+        _select_filter(page, filter_name)
+
+    # Prefer the catalogue-derived id: an exact node, no text matching.
+    mid = market_ids(page.content()).get(market_name)
+    if mid and _click_first_visible(
+            page, f"#market_header_{mid}", f"{market_name!r} header #{mid}"):
+        return True
+
+    # Fallbacks, in case the catalogue format changes.
+    return (_click_first_visible(page, f'h2:text-is("{market_name}")',
+                                 f"{market_name!r} h2")
+            or _click_first_visible(page, f'[role="button"]:text-is("{market_name}")',
+                                    f"{market_name!r} role=button"))
+
+
+def _show_more(page, market_id: str, max_clicks: int = 8) -> int:
+    """Exhaust one market's "Show More" control. Returns clicks performed.
+
+    **Scoped to `#<market_id>`, which is essential.** Every expanded market on
+    the page has its own "Show More", and a page-wide selector clicks whichever
+    one happens to be visible first -- which was a different market entirely,
+    so the corner ladder never grew. The row count used to detect progress has
+    to be scoped for the same reason.
+
+    No network cost: the remaining lines are already in the page's data; this
+    only reveals them.
+    """
+    container = f'#{market_id}'
+    clicks = 0
+    for _ in range(max_clicks):
+        before = page.locator(f"{container} {_SEL_BET_WRAPPER}").count()
+        if not _click_first_visible(
+                page, f"{container} {_SEL_SHOW_MORE}", '"Show More"'):
+            break
+        page.wait_for_timeout(1500)
+        after = page.locator(f"{container} {_SEL_BET_WRAPPER}").count()
+        clicks += 1
+        log.info("  ladder rows %d -> %d", before, after)
+        if after <= before:
+            break   # nothing new appeared; the ladder is fully shown
+    log.info("  Show More clicked %d time(s)", clicks)
+    return clicks
+
+
+# Class names carry a hashed suffix (ExpanderBestOddsColumn_etjj2kj) that
+# changes when the site is rebuilt, so every selector matches on the stable
+# prefix via [class*=...] rather than the full name.
+_SEL_SHOW_MORE = '[class*="ShowMoreText"]'
+_SEL_BET_WRAPPER = '[class*="MarketExpanderBetWrapper"]'
+
+_RE_COLUMN_HEADER = re.compile(
+    r'class="[^"]*ExpanderBestOddsColumnHeader[^"]*"[^>]*>([^<]+)<')
+_RE_COLUMN_SPLIT = re.compile(r'class="[^"]*ExpanderBestOddsColumn_[^"]*"')
+_RE_BET = re.compile(
+    r'class="[^"]*MarketExpanderBetName[^"]*"[^>]*>\s*([^<]+?)\s*</p>'
+    r'\s*<button[^>]*>\s*([^<]+?)\s*</button>',
+    re.S,
+)
+
+
+def parse_corner_ladder(html: str, home: str, away: str) -> list[dict]:
+    """Read the Corner Handicap ladder out of an expanded match page.
+
+    Structure (confirmed against the live West Ham v QPR page):
+
+        <div id="<marketId>">
+          <div class=ExpanderBestOddsWrapper>
+            <div class=ExpanderBestOddsColumnHeader>West Ham</div>   # col 0
+            <div class=ExpanderBestOddsColumnHeader>QPR</div>        # col 1
+          </div>
+          <div class=ExpanderBestOddsWrapper>
+            <div class=ExpanderBestOddsColumn>                       # home
+              <div class=MarketExpanderBetWrapper>
+                <p class=MarketExpanderBetName>+5</p>
+                <button>1/33</button>
+              </div>
+              ...
+
+    The wrapper is called **BestOdds**, and the figure shown is the best price
+    across bookmakers rather than one book's -- which is the question the plan
+    left open, and the reason this is worth reading at all. The bookmaker
+    offering it is not in this view; it requires opening the per-selection
+    panel, which is a click per line and not worth the footprint, so
+    `bookmaker` is returned empty and the price is still the best available.
+
+    Column order is taken from the headers rather than assumed, so a page that
+    renders away-first cannot silently invert every selection.
+
+    Parsed with regex against the stable class-name prefixes rather than an
+    HTML library: the markup is machine-generated and highly regular, and the
+    alternative is adding a dependency outside the stack in claude.md for one
+    well-defined extraction. The class suffixes are hashes that change on
+    rebuild, so only the prefixes are matched.
+    """
+    from src.betting import fractional_to_decimal  # noqa: PLC0415
+
+    mid = market_ids(html).get("Corner Handicap")
+    body = html
+    if mid:
+        # Narrow to the market's own container so another market's grid can't
+        # be read by mistake.
+        start = html.find(f'id="{mid}"')
+        if start != -1:
+            body = html[start:start + 60_000]
+
+    headers = [h.strip() for h in _RE_COLUMN_HEADER.findall(body)]
+    # Split the body at each column boundary; the first chunk is pre-column.
+    chunks = _RE_COLUMN_SPLIT.split(body)[1:]
+    if not headers or not chunks:
+        raise ValueError(
+            "no Corner Handicap ladder found -- the market was probably not "
+            f"expanded (headers={headers!r}, columns={len(chunks)})"
+        )
+
+    def side_for(header: str) -> str | None:
+        h = header.strip().lower()
+        if h == home.strip().lower():
+            return "home"
+        if h == away.strip().lower():
+            return "away"
+        return None
+
+    out: list[dict] = []
+    for header, chunk in zip(headers, chunks):
+        side = side_for(header)
+        if side is None:
+            log.warning("column header %r matches neither %r nor %r -- skipped",
+                        header, home, away)
+            continue
+        for raw_line, raw_price in _RE_BET.findall(chunk):
+            try:
+                line = float(raw_line.replace("+", "").strip())
+            except ValueError:
+                log.debug("unparseable handicap %r -- skipped", raw_line)
+                continue
+            try:
+                decimal = fractional_to_decimal(raw_price)
+            except (ValueError, ZeroDivisionError):
+                log.debug("unparseable price %r on %s %s",
+                          raw_price, side, raw_line)
+                continue
+            out.append({
+                "side": side,
+                "line": line,
+                "best_decimal": decimal,
+                "best_fractional": raw_price.strip(),
+                "bookmaker": "",   # not shown in the best-odds grid
+            })
+    return out
 
 
 def _pause() -> None:
