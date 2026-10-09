@@ -632,6 +632,8 @@ _RE_SELECTION = re.compile(
 # Splits "West Ham -2 11/10 BoyleSports" into name and "-2 11/10 BoyleSports".
 # Non-greedy name, so it stops at the first signed number.
 _RE_INLINE = re.compile(r"^\s*(\D.*?)\s+([+-]?\d+(?:\.\d+)?\s+\S.*)$")
+# A handicap on its own, no price: an unfilled row in a generated template.
+_RE_BARE_LINE = re.compile(r"^[+-]?\d+(?:\.\d+)?$")
 
 
 def _same_team(a: str, b: str) -> bool:
@@ -687,6 +689,11 @@ def parse_paste_file(
     for raw in text.splitlines():
         line = raw.strip()
         if not line or line.startswith("#"):
+            continue
+        # A bare handicap with no price is an unfilled template row. Expected,
+        # not an error -- a generated template has hundreds of them and
+        # warning on each would bury the real warnings.
+        if _RE_BARE_LINE.match(line):
             continue
 
         # New fixture block?

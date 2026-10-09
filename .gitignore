@@ -19,3 +19,6 @@ data/raw/fixtures.csv
 # session cookies that should never be committed.
 data/browser_profile/
 data/odds_cache/
+
+# Backup the template generator writes before overwriting the odds sheet.
+data/pasted_odds.txt.bak
