@@ -9,6 +9,7 @@ Usage:
     python -m src fixtures   # Upcoming fixtures in the betting scope
     python -m src tail       # Diagnose the >=+5 tail miscalibration
     python -m src tailfix    # A/B the tail fix (shared vs split alpha)
+    python -m src interface  # Matchday table -> output/matchday.html
 """
 import logging
 import sys
@@ -35,6 +36,7 @@ STAGES = {
     "tailfix":  "src.tail_fix",
     "tailsweep":"src.tail_sweep",
     "trainwin": "src.train_window",
+    "interface":"src.interface",
 }
 
 
@@ -73,6 +75,8 @@ def main() -> None:
         from src.tail_sweep import run
     elif stage == "trainwin":
         from src.train_window import run
+    elif stage == "interface":
+        from src.interface import run
     elif stage == "lgbm":
         from src.models import run_lgbm as run
 

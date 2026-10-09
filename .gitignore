@@ -13,3 +13,9 @@ data/processed/*.parquet
 # ~4-day horizon moves, so tracking it would churn the history for no gain.
 # Unlike the season CSVs beside it, this is not stable source data.
 data/raw/fixtures.csv
+
+# Scraper state: a browser profile (cookies, Cloudflare clearance) and a
+# price cache. Both are machine-local, volatile, and the profile contains
+# session cookies that should never be committed.
+data/browser_profile/
+data/odds_cache/

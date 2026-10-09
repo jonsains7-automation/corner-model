@@ -35,6 +35,16 @@ output/           plots, metrics, model artefacts
 2. **Time-based splits only.** Never `train_test_split` with shuffle.
    Train ≤ 2022-23, validate 2023-24, test 2024-25 held out.
 
+   Exception, measured and deliberate (2026-10-09): **2020-21 and 2021-22 are
+   excluded from training.** They were played behind closed doors / with
+   partial crowds, which removes most of the home advantage (mean home-minus-
+   away corners 0.459 and 0.781, against ~0.98 in a normal season). Keeping
+   them biased predicted home dominance down by ~0.23 corners and was the
+   cause of the ≥+5 calibration miss. Dropping them improves calibration and
+   RPS together. Time ordering is untouched — every training season is still
+   strictly earlier than validation. `src/train_window.py` measures the
+   alternatives; re-run it before revisiting.
+
 3. **Do not touch the test season** until explicitly instructed.
 
 4. **Baseline first.** No model gets built before the naive baseline is

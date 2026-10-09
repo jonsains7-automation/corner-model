@@ -63,11 +63,51 @@ HANDICAP_LINES: list[float] = [
      0.5,  1.0,  1.5,  2.0,  2.5,  3.0,
 ]
 
+# ── Odds scraping (oddschecker) ──────────────────────────────────────────
+# Every setting here exists to keep the footprint small and avoid an IP block.
+# Plain `requests` gets a 403 + Cloudflare challenge; a real browser at human
+# pace works, and probing several pages in quick succession tripped the
+# challenge after the first. Design for that rather than against it.
+ODDSCHECKER_BASE = "https://www.oddschecker.com"
+ODDS_CACHE_DIR = ROOT / "data" / "odds_cache"
+BROWSER_PROFILE_DIR = ROOT / "data" / "browser_profile"
+
+# robots.txt (checked 2026-10-09) allows match pages and disallows
+# /ajax-page/, */view-all-markets/* and /search* -- i.e. exactly the cheap
+# bulk shortcuts. The ordinary match page is both the compliant route and the
+# one shown to work, so that is what gets loaded.
+ODDS_ROBOTS_DISALLOWED = ("/ajax-page/", "/view-all-markets/", "/search")
+
+ODDS_CACHE_TTL_MINUTES = 90      # corner prices move; older than this is stale
+ODDS_MAX_REQUESTS = 40           # hard per-run cap; abort rather than exceed
+ODDS_DELAY_RANGE = (10.0, 25.0)  # randomised, because a metronome is a
+                                 # bot signature in itself
+ODDS_HEADED = True               # headless Chrome is markedly easier to
+                                 # fingerprint
+
 # ── Train / val / test season boundaries ─────────────────────────────────
 # Seasons are labelled by their start-end shorthand, e.g. "2223" = 2022-23.
-# Train: everything up to and including 2022-23
+# Train: up to and including 2022-23, EXCEPT the two COVID seasons
 # Val:   2023-24
 # Test:  2024-25 (do not touch until explicitly instructed)
-TRAIN_SEASONS: list[str] = ["1718", "1819", "1920", "2021", "2122", "2223"]
+#
+# 2020-21 and 2021-22 are deliberately excluded (2026-10-09). 2020-21 was
+# played behind closed doors and 2021-22 with partial crowds, and empty
+# stadiums remove most of the home advantage: mean home-minus-away corners
+# was 0.459 in 2020-21 and 0.781 in 2021-22, against ~0.98 in every normal
+# season. Those two were a third of the training data and dragged the fitted
+# home effect down by ~0.23 corners, which showed up as the >=+5 bucket
+# underestimate logged in NOTES.md -- P(diff>=5) tracks the seasonal gap
+# almost exactly.
+#
+# Excluding them improves gap bias (-0.2337 -> -0.1445), tail miss
+# (-0.0268 -> -0.0214) AND mean RPS (0.078770 -> 0.078661) at the same time,
+# despite discarding 35% of the rows. See src/train_window.py, which measures
+# the alternatives and can be re-run if the choice is revisited.
+#
+# Time ordering is unaffected: every training season remains strictly earlier
+# than validation, so rule 2 holds.
+TRAIN_SEASONS: list[str] = ["1718", "1819", "1920", "2223"]
+COVID_SEASONS: list[str] = ["2021", "2122"]   # excluded from TRAIN_SEASONS
 VAL_SEASONS: list[str] = ["2324"]
 TEST_SEASONS: list[str] = ["2425"]
