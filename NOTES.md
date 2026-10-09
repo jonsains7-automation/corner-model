@@ -54,6 +54,35 @@ Update this file whenever a question is opened or closed — do not let it drift
   then run `fetch_corner_ladder(..., use_cache=False)` and check the −2 line.
   Expect the negative lines to appear only after the scoped `_show_more` runs.
 
+- **The scraped away-side ladder is mis-paired; a +30% flag was fictional.**
+  (2026-10-09) The first real value flags the interface produced were QPR +3
+  at +30.3% and QPR +2.5 at +12.0%. Both were artefacts. The scraped away
+  column is **not monotonic in the handicap**: +3 came out at 1.833 against
+  +2.5 at 1.727, and +4 at 1.533 against +3.5 at 1.455. A larger head start
+  cannot pay more, so a line label is paired with the wrong price.
+
+  The home column had **zero** violations, which localises it: in the DOM the
+  home column renders in clean line order (+5,+4,+3,+2,+1) while the away
+  column is jumbled (+5,+3.5,+4,+2.5,+3) — ascending by *price*, not by line.
+  `_RE_BET` pairs each `MarketExpanderBetName` with the `<button>` that
+  immediately follows it, which is evidently not the right association for
+  that column. Either extra markup separates them for half-lines, or the two
+  half-lines belong to a different corner handicap market (2-way vs 3-way)
+  that oddschecker renders into the same grid.
+
+  **Not yet diagnosed** — it needs the expanded away column's raw markup read
+  carefully, which the cached expanded page already contains, so it costs no
+  further requests. Until then, treat scraped away-side prices as unreliable;
+  the paste path is unaffected because a human reads the line and price off
+  the same row.
+
+  Guard added so this cannot silently cost money again:
+  `betting.monotonicity_violations` / `suspect_lines`, called by the
+  interface, which logs which selections are inconsistent and **suppresses
+  value flags on both members of every inverted pair** (the inversion says one
+  is wrong without saying which). Verified against the real prices: 2 flags
+  became 0. Tested in `tests/test_betting.py`.
+
 - **Bookmaker name is not captured by the scraper.** The best-odds grid shows
   the price but not who offers it; that needs the per-selection panel, a click
   per line, which is a tenfold increase in interactions for a field that is

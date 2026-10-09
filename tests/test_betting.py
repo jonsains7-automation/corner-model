@@ -18,7 +18,8 @@ import pytest
 
 from src.betting import (
     Settlement, book_percentage, decimal_to_fractional, fractional_to_decimal,
-    price_line, price_ladder, settle_line,
+    monotonicity_violations, price_line, price_ladder, settle_line,
+    suspect_lines,
 )
 
 
@@ -218,6 +219,68 @@ def test_worked_example_from_the_oddschecker_page():
     assert row_best["value"] is True
     assert row_b365["value"] is False
     assert row_best["bookmaker"] == "BoyleSports"
+
+
+# ── Monotonicity guard ───────────────────────────────────────────────────
+
+def test_monotonic_ladder_has_no_violations():
+    """A sane ladder: more generous handicap, shorter price."""
+    entries = [
+        {"side": "home", "line": -2.0, "best_decimal": 2.60},
+        {"side": "home", "line": -1.0, "best_decimal": 2.00},
+        {"side": "home", "line": 0.0, "best_decimal": 1.60},
+        {"side": "home", "line": 1.0, "best_decimal": 1.30},
+    ]
+    assert monotonicity_violations(entries) == []
+    assert suspect_lines(entries) == set()
+
+
+def test_detects_the_real_inversion_found_on_2026_10_09():
+    """These are the actual scraped QPR prices that produced a fictional +30%
+    flag: +3 longer than +2.5, and +4 longer than +3.5. A bigger head start
+    cannot pay more, so the line/price pairing must be wrong."""
+    entries = [
+        {"side": "away", "line": 5.0, "best_decimal": 1.350},
+        {"side": "away", "line": 3.5, "best_decimal": 1.455},
+        {"side": "away", "line": 4.0, "best_decimal": 1.533},
+        {"side": "away", "line": 2.5, "best_decimal": 1.727},
+        {"side": "away", "line": 3.0, "best_decimal": 1.833},
+    ]
+    violations = monotonicity_violations(entries)
+    assert len(violations) == 2
+    # Both members of each inverted pair are distrusted: the inversion says
+    # one is wrong without saying which.
+    assert suspect_lines(entries) == {
+        ("away", 2.5), ("away", 3.0), ("away", 3.5), ("away", 4.0)}
+
+
+def test_sides_are_checked_independently():
+    """A clean home ladder must not be condemned by a broken away one."""
+    entries = [
+        {"side": "home", "line": -1.0, "best_decimal": 2.00},
+        {"side": "home", "line": 0.0, "best_decimal": 1.60},
+        {"side": "away", "line": 2.5, "best_decimal": 1.70},
+        {"side": "away", "line": 3.0, "best_decimal": 1.90},
+    ]
+    assert suspect_lines(entries) == {("away", 2.5), ("away", 3.0)}
+
+
+def test_equal_prices_are_not_a_violation():
+    """Adjacent lines can legitimately share a price."""
+    entries = [
+        {"side": "home", "line": -1.0, "best_decimal": 1.80},
+        {"side": "home", "line": 0.0, "best_decimal": 1.80},
+    ]
+    assert monotonicity_violations(entries) == []
+
+
+def test_unpriced_entries_are_ignored():
+    entries = [
+        {"side": "home", "line": -1.0, "best_decimal": 2.00},
+        {"side": "home", "line": 0.0, "best_decimal": None},
+        {"side": "home", "line": 1.0, "best_decimal": 1.30},
+    ]
+    assert monotonicity_violations(entries) == []
 
 
 # ── Book percentage ──────────────────────────────────────────────────────

@@ -125,6 +125,50 @@ class Settlement:
         return self.p_win * (decimal_odds - 1.0) - self.p_lose
 
 
+def monotonicity_violations(
+    entries: list[dict],
+) -> list[tuple[dict, dict]]:
+    """Adjacent handicap lines on one side whose prices are inverted.
+
+    On a given team, a larger (more generous) handicap must be at least as
+    likely to win, so its price must be no longer. A ladder where it is longer
+    is internally inconsistent, and the usual cause is a line label paired
+    with the wrong price -- a parsing fault, not an inefficiency.
+
+    This matters because such a pair produces a large, entirely fictional
+    "edge" against the model, which is precisely the shape of a flag that
+    loses money. Found in the wild on 2026-10-09: a scraped ladder showed
+    QPR +3 at 1.833 against +2.5 at 1.727 and generated a +30% flag.
+
+    Returns the offending (lower_line, higher_line) pairs.
+    """
+    out: list[tuple[dict, dict]] = []
+    for side in ("home", "away"):
+        ladder = sorted(
+            (e for e in entries
+             if e.get("side") == side and e.get("best_decimal")),
+            key=lambda e: float(e["line"]),
+        )
+        for lower, higher in zip(ladder, ladder[1:]):
+            if float(higher["best_decimal"]) > float(lower["best_decimal"]):
+                out.append((lower, higher))
+    return out
+
+
+def suspect_lines(entries: list[dict]) -> set[tuple[str, float]]:
+    """(side, line) keys implicated in a monotonicity violation.
+
+    Both members of an inverted pair are returned: the inversion says one of
+    them is wrong without saying which, so neither should be trusted to flag
+    value.
+    """
+    keys: set[tuple[str, float]] = set()
+    for lower, higher in monotonicity_violations(entries):
+        for e in (lower, higher):
+            keys.add((e["side"], float(e["line"])))
+    return keys
+
+
 def _bucket_to_bounds(label: str) -> tuple[float, float]:
     """Inclusive (low, high) diff range a bucket label covers.
 

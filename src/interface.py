@@ -29,7 +29,7 @@ from datetime import datetime
 import numpy as np
 import pandas as pd
 
-from src.betting import book_percentage, price_ladder
+from src.betting import book_percentage, price_ladder, suspect_lines
 from src.config import (
     BETTING_LEAGUES, HANDICAP_LINES, OUTPUT_DIR, PASTED_ODDS_FILE,
 )
@@ -73,12 +73,33 @@ def build_rows(
             log.warning("predict_match failed for %s v %s: %s", home, away, exc)
             continue
 
+        entries = odds.get((home, away), [])
+        # A ladder whose prices are not monotonic in the handicap is
+        # internally inconsistent, and the usual cause is a line paired with
+        # the wrong price. Such a pair generates a large fictional edge, so
+        # neither member is allowed to flag value.
+        suspect = suspect_lines(entries)
+        if suspect:
+            log.warning(
+                "%s v %s: %d selection(s) have non-monotonic prices and will "
+                "NOT be flagged as value: %s",
+                home, away, len(suspect),
+                ", ".join(f"{s} {l:+g}" for s, l in sorted(suspect)),
+            )
+
         priced = {}
-        for entry in odds.get((home, away), []):
+        for entry in entries:
             priced[(entry["side"], float(entry["line"]))] = (
                 float(entry["best_decimal"]), entry.get("bookmaker", ""))
 
         ladder = price_ladder(table, lines, prices=priced or None)
+        if suspect and "value" in ladder.columns:
+            mask = ladder.apply(
+                lambda r: (r["side"], float(r["line"])) in suspect, axis=1)
+            ladder.loc[mask, "value"] = False
+            ladder["suspect"] = mask
+        elif "value" in ladder.columns:
+            ladder["suspect"] = False
         ladder.insert(0, "div", fx["Div"])
         ladder.insert(1, "kickoff", fx["kickoff"])
         ladder.insert(2, "home", home)
