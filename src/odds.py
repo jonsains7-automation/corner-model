@@ -39,6 +39,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from src.betting import fractional_to_decimal
 from src.config import (
     BROWSER_PROFILE_DIR, ODDS_CACHE_DIR, ODDS_CACHE_TTL_MINUTES,
     ODDS_DELAY_RANGE, ODDS_HEADED, ODDS_MAX_REQUESTS,
@@ -559,8 +560,6 @@ def parse_corner_ladder(html: str, home: str, away: str) -> list[dict]:
     well-defined extraction. The class suffixes are hashes that change on
     rebuild, so only the prefixes are matched.
     """
-    from src.betting import fractional_to_decimal  # noqa: PLC0415
-
     mid = market_ids(html).get("Corner Handicap")
     body = html
     if mid:
@@ -627,6 +626,176 @@ def _pause() -> None:
 _FRACTION = re.compile(r"^\d+/\d+$")
 
 
+_RE_FIXTURE_HEADER = re.compile(r"^\s*(.+?)\s+v\.?s?\.?\s+(.+?)\s*$", re.I)
+_RE_SELECTION = re.compile(
+    r"^\s*([+-]?\d+(?:\.\d+)?)\s+(.*)$")
+# Splits "West Ham -2 11/10 BoyleSports" into name and "-2 11/10 BoyleSports".
+# Non-greedy name, so it stops at the first signed number.
+_RE_INLINE = re.compile(r"^\s*(\D.*?)\s+([+-]?\d+(?:\.\d+)?\s+\S.*)$")
+
+
+def _same_team(a: str, b: str) -> bool:
+    """Compare team names tolerantly.
+
+    A paste comes off oddschecker, which uses its own short names ('Sheffield
+    Utd'), while the fixtures come from football-data ('Sheffield United').
+    Comparing slugs bridges the two, and SLUG_OVERRIDES already encodes the
+    mappings that differ.
+    """
+    if a.strip().lower() == b.strip().lower():
+        return True
+    return team_slug(a) == team_slug(b)
+
+
+def parse_paste_file(
+    text: str,
+    fixtures: "list[tuple[str, str]]",
+) -> dict[tuple[str, str], list[dict]]:
+    """Parse a multi-fixture paste into {(home, away): [selection, ...]}.
+
+    Accepts the two shapes a person actually produces. Copying the grid off
+    the page gives **columns** -- a team name, then its lines beneath it --
+    while typing by hand gives one selection per line. Both work, and they can
+    be mixed:
+
+        West Ham v QPR
+        West Ham
+        -2    11/10  BoyleSports
+        -2.5  6/4
+        QPR
+        +2    11/10  Coral
+
+        Derby v Wrexham
+        Derby -1 5/6 bet365
+
+    Rules:
+      * a line naming both teams of a known fixture starts a new block;
+      * a line naming one team of the current fixture sets the active side;
+      * a line starting with a number is a selection for the active side;
+      * `#` comments and blank lines are ignored;
+      * anything unrecognised is skipped with a warning rather than guessed
+        at -- a misread price is worse than a missing one.
+
+    Team names are matched by slug, so oddschecker's spellings work against
+    football-data's fixtures.
+    """
+    out: dict[tuple[str, str], list[dict]] = {}
+    current: tuple[str, str] | None = None
+    side: str | None = None
+    unmatched: list[str] = []
+
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+
+        # New fixture block?
+        header = _RE_FIXTURE_HEADER.match(line)
+        if header:
+            lhs, rhs = header.group(1), header.group(2)
+            hit = next(
+                ((h, a) for h, a in fixtures
+                 if _same_team(lhs, h) and _same_team(rhs, a)), None)
+            if hit:
+                current = hit
+                out.setdefault(hit, [])
+                side = None
+                continue
+
+        if current is None:
+            unmatched.append(line)
+            continue
+
+        home, away = current
+
+        # A bare team name switches the active column.
+        if _same_team(line, home):
+            side = "home"
+            continue
+        if _same_team(line, away):
+            side = "away"
+            continue
+
+        # Inline form: "West Ham -2 11/10 BoyleSports". Split the leading name
+        # off at the handicap and compare it by slug rather than literally --
+        # a paste says "Sheffield Utd" where the fixture says "Sheffield
+        # United", and a literal prefix test silently drops the whole line.
+        inline = _RE_INLINE.match(line)
+        if inline:
+            name, rest = inline.group(1).strip(), inline.group(2)
+            which = ("home" if _same_team(name, home)
+                     else "away" if _same_team(name, away) else None)
+            if which:
+                entry = _parse_selection(rest, which)
+                if entry:
+                    out[current].append(entry)
+                else:
+                    unmatched.append(line)
+                continue
+
+        # Column form: a selection under whichever team is active.
+        if side is None:
+            unmatched.append(line)
+            continue
+        entry = _parse_selection(line, side)
+        if entry:
+            out[current].append(entry)
+        else:
+            unmatched.append(line)
+
+    for line in unmatched:
+        log.warning("paste: ignored unrecognised line %r", line)
+
+    for key, entries in out.items():
+        log.info("paste: %s v %s -> %d selection(s)", key[0], key[1], len(entries))
+    return out
+
+
+def _parse_selection(text: str, side: str) -> dict | None:
+    """Parse '-2  11/10  BoyleSports' into one selection dict.
+
+    Takes the best price on the line when several are given, so pasting a
+    whole row of bookmakers still yields the best available rather than
+    whichever happened to be leftmost.
+    """
+    m = _RE_SELECTION.match(text)
+    if not m:
+        return None
+    try:
+        line = float(m.group(1))
+    except ValueError:
+        return None
+
+    tokens = m.group(2).split()
+    prices: list[tuple[float, str]] = []
+    for i, token in enumerate(tokens):
+        if _FRACTION.match(token) or token.lower() in {"evs", "even", "evens"}:
+            book = ""
+            if i + 1 < len(tokens) and not _FRACTION.match(tokens[i + 1]) \
+                    and tokens[i + 1].lower() not in {"evs", "even", "evens"}:
+                book = tokens[i + 1]
+            prices.append((fractional_to_decimal(token), book))
+        else:
+            # A bare decimal price, e.g. "2.10".
+            try:
+                value = float(token)
+            except ValueError:
+                continue
+            if value > 1.0:
+                prices.append((value, ""))
+
+    if not prices:
+        return None
+    best_decimal, best_book = max(prices, key=lambda t: t[0])
+    return {
+        "side": side,
+        "line": line,
+        "best_decimal": best_decimal,
+        "bookmaker": best_book,
+        "n_prices": len(prices),
+    }
+
+
 def parse_pasted_ladder(text: str, home: str, away: str) -> list[dict]:
     """Parse a corner-handicap ladder pasted from the page.
 
@@ -664,7 +833,6 @@ def parse_pasted_ladder(text: str, home: str, away: str) -> list[dict]:
         rest = m.group(2).split()
 
         prices: list[tuple[float, str]] = []
-        from src.betting import fractional_to_decimal
         for i, token in enumerate(rest):
             if _FRACTION.match(token) or token.lower() in {"evs", "evens"}:
                 book = ""

@@ -30,8 +30,11 @@ import numpy as np
 import pandas as pd
 
 from src.betting import book_percentage, price_ladder
-from src.config import BETTING_LEAGUES, HANDICAP_LINES, OUTPUT_DIR
+from src.config import (
+    BETTING_LEAGUES, HANDICAP_LINES, OUTPUT_DIR, PASTED_ODDS_FILE,
+)
 from src.fixtures import load_fixtures
+from src.odds import parse_paste_file
 from src.predict import predict_match
 
 log = logging.getLogger(__name__)
@@ -253,13 +256,32 @@ conservative on the longest home lines.
     return "".join(parts)
 
 
+def load_pasted_odds(fixtures: pd.DataFrame) -> dict:
+    """Read `data/pasted_odds.txt` if present.
+
+    Silently absent is fine -- the interface works in model-only mode, so a
+    missing paste file is a normal state rather than an error.
+    """
+    if not PASTED_ODDS_FILE.exists():
+        log.info("no paste file at %s -- model-only mode", PASTED_ODDS_FILE)
+        return {}
+
+    text = PASTED_ODDS_FILE.read_text(encoding="utf-8")
+    pairs = list(zip(fixtures["HomeTeam"], fixtures["AwayTeam"]))
+    odds = parse_paste_file(text, pairs)
+    n = sum(len(v) for v in odds.values())
+    log.info("paste file: %d selection(s) across %d fixture(s)", n, len(odds))
+    return odds
+
+
 def run() -> None:
     fixtures = load_fixtures(force=False)
     if fixtures.empty:
         log.warning("no fixtures in scope")
         return
 
-    rows = build_rows(fixtures)
+    odds = load_pasted_odds(fixtures)
+    rows = build_rows(fixtures, odds=odds)
     if rows.empty:
         log.warning("nothing priceable")
         return
@@ -268,22 +290,53 @@ def run() -> None:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     OUTPUT_HTML.write_text(render_html(rows, generated), encoding="utf-8")
 
-    log.info("")
-    log.info("=" * 78)
-    log.info("MODEL FAIR ODDS  (no prices loaded)")
-    log.info("=" * 78)
-    log.info("%-4s %-34s %7s %7s %7s", "div", "fixture", "line", "fair_h", "fair_a")
-    for (div, home, away, _), g in rows.groupby(
-            ["div", "home", "away", "kickoff"], sort=False):
-        name = f"{home} v {away}"
-        for line in (-2.0, -1.0, 0.0, 1.0, 2.0):
-            h = g[(g["side"] == "home") & (g["line"] == line)]
-            a = g[(g["side"] == "away") & (g["line"] == line)]
-            if h.empty or a.empty:
-                continue
-            log.info("%-4s %-34s %+7g %7.2f %7.2f", div, name[:34], line,
-                     h["fair_decimal"].iloc[0], a["fair_decimal"].iloc[0])
-        name = ""
-    log.info("=" * 78)
+    has_odds = "best_decimal" in rows.columns and rows["best_decimal"].notna().any()
+
+    if has_odds:
+        priced = rows[rows["best_decimal"].notna()]
+        flagged = priced[priced["value"] == True].copy()  # noqa: E712
+        flagged = flagged.sort_values("edge_pct", ascending=False)
+
+        log.info("")
+        log.info("=" * 92)
+        log.info("VALUE  —  best price LONGER than model fair odds  (%d of %d priced)",
+                 len(flagged), len(priced))
+        log.info("=" * 92)
+        if flagged.empty:
+            log.info("  none. No priced selection is longer than the model's fair odds.")
+        else:
+            log.info("  %-4s %-30s %-5s %-6s %7s %7s %7s  %s", "div", "fixture",
+                     "side", "line", "fair", "best", "edge", "book")
+            for _, r in flagged.iterrows():
+                log.info("  %-4s %-30s %-5s %+6g %7.2f %7.2f %+6.1f%%  %s",
+                         r["div"], f'{r["home"]} v {r["away"]}'[:30],
+                         r["side"], r["line"], r["fair_decimal"],
+                         r["best_decimal"], r["edge_pct"],
+                         r.get("bookmaker", "") or "-")
+        log.info("=" * 92)
+        log.info("Edge is net of nothing — check the book %% on each fixture in the")
+        log.info("page before acting; a flag that ignores the overround means little.")
+    else:
+        log.info("")
+        log.info("=" * 78)
+        log.info("MODEL FAIR ODDS  (no prices loaded — model-only mode)")
+        log.info("=" * 78)
+        log.info("%-4s %-34s %7s %7s %7s", "div", "fixture", "line",
+                 "fair_h", "fair_a")
+        for (div, home, away, _), g in rows.groupby(
+                ["div", "home", "away", "kickoff"], sort=False):
+            name = f"{home} v {away}"
+            for line in (-2.0, -1.0, 0.0, 1.0, 2.0):
+                h = g[(g["side"] == "home") & (g["line"] == line)]
+                a = g[(g["side"] == "away") & (g["line"] == line)]
+                if h.empty or a.empty:
+                    continue
+                log.info("%-4s %-34s %+7g %7.2f %7.2f", div, name[:34], line,
+                         h["fair_decimal"].iloc[0], a["fair_decimal"].iloc[0])
+                name = ""
+        log.info("=" * 78)
+        log.info("Paste prices into %s and re-run to get value flags.",
+                 PASTED_ODDS_FILE)
+
     log.info("wrote %s (%d rows across %d fixtures)", OUTPUT_HTML,
              len(rows), rows.groupby(["home", "away"]).ngroups)

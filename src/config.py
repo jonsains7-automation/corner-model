@@ -70,6 +70,12 @@ HANDICAP_LINES: list[float] = [
 # challenge after the first. Design for that rather than against it.
 ODDSCHECKER_BASE = "https://www.oddschecker.com"
 ODDS_CACHE_DIR = ROOT / "data" / "odds_cache"
+
+# Manually pasted prices. A first-class path, not a workaround: the scrape
+# will be blocked on some matchdays, and a ladder pasted off the page keeps
+# the interface working. It also captures the bookmaker name, which the
+# best-odds grid does not show.
+PASTED_ODDS_FILE = ROOT / "data" / "pasted_odds.txt"
 BROWSER_PROFILE_DIR = ROOT / "data" / "browser_profile"
 
 # robots.txt (checked 2026-10-09) allows match pages and disallows

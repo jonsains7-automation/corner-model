@@ -1,0 +1,74 @@
+# ─────────────────────────────────────────────────────────────────────────
+# CORNER HANDICAP PRICES — paste them here, then run:
+#
+#     python -m src interface
+#
+# (full path on this machine:
+#  & "C:\Users\jonsa\Miniconda3\envs\corner-model\python.exe" -m src interface)
+#
+# Lines starting with # are ignored, so you can comment things out freely.
+# ─────────────────────────────────────────────────────────────────────────
+#
+# HOW TO ENTER ODDS
+#
+# One block per fixture. Start a block with the fixture, "Home v Away":
+#
+#     West Ham v QPR
+#
+# Then give the selections. Two formats, and you can mix them:
+#
+#   1) COLUMN FORM — matches what you get copying the grid off oddschecker.
+#      Put the team name on its own line, then its handicaps underneath:
+#
+#          West Ham
+#          -2    11/10
+#          -2.5  6/4
+#          QPR
+#          +2    11/10
+#
+#   2) INLINE FORM — quicker when typing a few by hand:
+#
+#          West Ham -2 11/10
+#          QPR +2 11/10
+#
+# OPTIONAL BOOKMAKER: put the name after the price and it shows in the table,
+# so you know where to place the bet:
+#
+#          West Ham -2 11/10 BoyleSports
+#
+# SEVERAL PRICES ON ONE LINE: paste a whole row of bookmakers if you like —
+# the BEST price is taken automatically, not the first one:
+#
+#          West Ham -2 10/11 bet365 11/10 BoyleSports 1/1 Coral
+#                                 ^^^^^ this one wins
+#
+# Fractional (11/10, 2/5, evs) or decimal (2.10) both work.
+# Team names can be oddschecker's spellings — "Sheffield Utd" matches
+# football-data's "Sheffield United" automatically.
+#
+# SIGN CONVENTION: the handicap is written from that team's point of view,
+# exactly as the page shows it. "West Ham -2" needs West Ham to win the
+# corner count by 3+. Whole lines (-2, -1, 0) PUSH on an exact tie and your
+# stake comes back; half lines (-2.5) cannot push.
+#
+# ─────────────────────────────────────────────────────────────────────────
+# EXAMPLE BLOCK BELOW — these are real prices, but captured 2026-10-09 ~15:00
+# and they move. Delete or overwrite them with current ones before betting.
+# The positive lines were read off the page; West Ham -2 is from your
+# screenshot (best 11/10 BoyleSports, bet365 10/11).
+# ─────────────────────────────────────────────────────────────────────────
+
+West Ham v QPR
+West Ham
+-2    10/11 bet365  11/10 BoyleSports
++1    2/7
++2    2/11
++3    1/9
++4    1/16
++5    1/33
+QPR
++2.5  8/11
++3    5/6
++3.5  5/11
++4    8/15
++5    7/20
