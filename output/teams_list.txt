@@ -1,0 +1,279 @@
+All teams in corner-model database (7 leagues, 210 unique teams total)
+======================================================================
+
+D1 — Bundesliga (Germany) (29 teams)
+--------------------------------------------------
+  Augsburg
+  Bayern Munich
+  Bielefeld
+  Bochum
+  Darmstadt
+  Dortmund
+  Ein Frankfurt
+  FC Koln
+  Fortuna Dusseldorf
+  Freiburg
+  Greuther Furth
+  Hamburg
+  Hannover
+  Heidenheim
+  Hertha
+  Hoffenheim
+  Holstein Kiel
+  Leverkusen
+  M'gladbach
+  Mainz
+  Nurnberg
+  Paderborn
+  RB Leipzig
+  Schalke 04
+  St Pauli
+  Stuttgart
+  Union Berlin
+  Werder Bremen
+  Wolfsburg
+
+E0 — Premier League (England) (32 teams)
+--------------------------------------------------
+  Arsenal
+  Aston Villa
+  Bournemouth
+  Brentford
+  Brighton
+  Burnley
+  Cardiff
+  Chelsea
+  Crystal Palace
+  Everton
+  Fulham
+  Huddersfield
+  Ipswich
+  Leeds
+  Leicester
+  Liverpool
+  Luton
+  Man City
+  Man United
+  Newcastle
+  Norwich
+  Nott'm Forest
+  Sheffield United
+  Southampton
+  Stoke
+  Sunderland
+  Swansea
+  Tottenham
+  Watford
+  West Brom
+  West Ham
+  Wolves
+
+E1 — Championship (England) (46 teams)
+--------------------------------------------------
+  Aston Villa
+  Barnsley
+  Birmingham
+  Blackburn
+  Blackpool
+  Bolton
+  Bournemouth
+  Brentford
+  Bristol City
+  Burnley
+  Burton
+  Cardiff
+  Charlton
+  Coventry
+  Derby
+  Fulham
+  Huddersfield
+  Hull
+  Ipswich
+  Leeds
+  Leicester
+  Luton
+  Middlesbrough
+  Millwall
+  Norwich
+  Nott'm Forest
+  Oxford
+  Peterboro
+  Plymouth
+  Portsmouth
+  Preston
+  QPR
+  Reading
+  Rotherham
+  Sheffield United
+  Sheffield Weds
+  Southampton
+  Stoke
+  Sunderland
+  Swansea
+  Watford
+  West Brom
+  Wigan
+  Wolves
+  Wrexham
+  Wycombe
+
+E2 — League One (England) (57 teams)
+--------------------------------------------------
+  AFC Wimbledon
+  Accrington
+  Barnsley
+  Birmingham
+  Blackburn
+  Blackpool
+  Bolton
+  Bradford
+  Bristol Rvs
+  Burton
+  Bury
+  Cambridge
+  Cardiff
+  Carlisle
+  Charlton
+  Cheltenham
+  Coventry
+  Crawley Town
+  Crewe
+  Derby
+  Doncaster
+  Exeter
+  Fleetwood Town
+  Forest Green
+  Gillingham
+  Huddersfield
+  Hull
+  Ipswich
+  Leyton Orient
+  Lincoln
+  Luton
+  Mansfield
+  Milton Keynes Dons
+  Morecambe
+  Northampton
+  Oldham
+  Oxford
+  Peterboro
+  Plymouth
+  Port Vale
+  Portsmouth
+  Reading
+  Rochdale
+  Rotherham
+  Scunthorpe
+  Sheffield Weds
+  Shrewsbury
+  Southend
+  Stevenage
+  Stockport
+  Sunderland
+  Swindon
+  Tranmere
+  Walsall
+  Wigan
+  Wrexham
+  Wycombe
+
+F1 — Ligue 1 (France) (30 teams)
+--------------------------------------------------
+  Ajaccio
+  Amiens
+  Angers
+  Auxerre
+  Bordeaux
+  Brest
+  Caen
+  Clermont
+  Dijon
+  Guingamp
+  Le Havre
+  Lens
+  Lille
+  Lorient
+  Lyon
+  Marseille
+  Metz
+  Monaco
+  Montpellier
+  Nantes
+  Nice
+  Nimes
+  Paris FC
+  Paris SG
+  Reims
+  Rennes
+  St Etienne
+  Strasbourg
+  Toulouse
+  Troyes
+
+I1 — Serie A (Italy) (32 teams)
+--------------------------------------------------
+  Atalanta
+  Benevento
+  Bologna
+  Brescia
+  Cagliari
+  Chievo
+  Como
+  Cremonese
+  Crotone
+  Empoli
+  Fiorentina
+  Frosinone
+  Genoa
+  Inter
+  Juventus
+  Lazio
+  Lecce
+  Milan
+  Monza
+  Napoli
+  Parma
+  Pisa
+  Roma
+  Salernitana
+  Sampdoria
+  Sassuolo
+  Spal
+  Spezia
+  Torino
+  Udinese
+  Venezia
+  Verona
+
+SP1 — La Liga (Spain) (30 teams)
+--------------------------------------------------
+  Alaves
+  Almeria
+  Ath Bilbao
+  Ath Madrid
+  Barcelona
+  Betis
+  Cadiz
+  Celta
+  Eibar
+  Elche
+  Espanol
+  Getafe
+  Girona
+  Granada
+  Huesca
+  La Coruna
+  Las Palmas
+  Leganes
+  Levante
+  Malaga
+  Mallorca
+  Osasuna
+  Oviedo
+  Real Madrid
+  Sevilla
+  Sociedad
+  Valencia
+  Valladolid
+  Vallecano
+  Villarreal

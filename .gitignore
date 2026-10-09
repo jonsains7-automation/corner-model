@@ -1,0 +1,10 @@
+# Python
+__pycache__/
+*.pyc
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Rebuildable pipeline artifacts — regenerate via `python -m src <stage>`
+# (data/raw is kept: it's the downloaded source data, never modified)
+data/processed/*.parquet
