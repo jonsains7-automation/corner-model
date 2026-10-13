@@ -166,33 +166,46 @@ FIXTURES = [("West Ham", "QPR"), ("Derby", "Wrexham"),
             ("Sheffield United", "Lincoln")]
 
 
+def test_paste_file_maps_both_handicaps_of_a_pair_to_one_row():
+    """A pair prints as "home -2" and "away +2"; both belong to row +2, which
+    is what lets a single signed ladder show both sides."""
+    text = """
+West Ham v QPR
+West Ham
+-2    11/10
+QPR
++2    10/11
+"""
+    odds = parse_paste_file(text, FIXTURES)
+    got = odds[("West Ham", "QPR")]
+    assert set(got) == {("home", 2.0), ("away", 2.0)}
+    assert got[("home", 2.0)][0] == pytest.approx(2.10)
+    assert got[("away", 2.0)][0] == pytest.approx(1.909091, abs=1e-5)
+
+
 def test_paste_file_column_form():
-    """The shape you get copying the grid off the page: team name on its own
-    line, handicaps underneath."""
     text = """
 West Ham v QPR
 West Ham
 -2    11/10
 -2.5  6/4
-QPR
-+2    10/11
 """
     odds = parse_paste_file(text, FIXTURES)
-    assert set(odds) == {("West Ham", "QPR")}
-    got = {(e["side"], e["line"]): e["best_decimal"]
-           for e in odds[("West Ham", "QPR")]}
-    assert got[("home", -2.0)] == pytest.approx(2.10)
-    assert got[("home", -2.5)] == pytest.approx(2.50)
-    assert got[("away", 2.0)] == pytest.approx(1.909091, abs=1e-5)
+    got = odds[("West Ham", "QPR")]
+    assert got[("home", 2.0)][0] == pytest.approx(2.10)
+    assert got[("home", 2.5)][0] == pytest.approx(2.50)
 
 
 def test_paste_file_inline_form():
-    text = "Derby v Wrexham\nDerby -1 5/6 bet365\nWrexham +1 11/10 Coral\n"
+    text = """
+Derby v Wrexham
+Derby -1 5/6 bet365
+Wrexham +1 11/10 Coral
+"""
     odds = parse_paste_file(text, FIXTURES)
-    entries = {e["side"]: e for e in odds[("Derby", "Wrexham")]}
-    assert entries["home"]["line"] == -1.0
-    assert entries["home"]["bookmaker"] == "bet365"
-    assert entries["away"]["best_decimal"] == pytest.approx(2.10)
+    got = odds[("Derby", "Wrexham")]
+    assert got[("home", 1.0)] == (pytest.approx(1.833333, abs=1e-5), "bet365")
+    assert got[("away", 1.0)] == (pytest.approx(2.10), "Coral")
 
 
 def test_paste_file_handles_several_fixtures():
@@ -207,36 +220,59 @@ Derby -1 5/6
     assert set(odds) == {("West Ham", "QPR"), ("Derby", "Wrexham")}
 
 
-def test_paste_file_takes_best_of_several_prices_on_one_line():
+def test_paste_file_takes_best_of_several_prices_on_one_row():
     """Pasting a whole row of bookmakers must yield the best price, not the
     leftmost -- that is the entire reason for preferring best price."""
-    text = ("West Ham v QPR\nWest Ham -2 10/11 bet365 11/10 BoyleSports "
-            "1/1 Coral\n")
+    text = """
+West Ham v QPR
+West Ham -2 10/11 bet365 11/10 BoyleSports 1/1 Coral
+"""
     odds = parse_paste_file(text, FIXTURES)
-    e = odds[("West Ham", "QPR")][0]
-    assert e["best_decimal"] == pytest.approx(2.10)
-    assert e["bookmaker"] == "BoyleSports"
-    assert e["n_prices"] == 3
+    decimal, book = odds[("West Ham", "QPR")][("home", 2.0)]
+    assert decimal == pytest.approx(2.10)
+    assert book == "BoyleSports"
 
 
 def test_paste_file_accepts_oddschecker_team_spellings():
     """'Sheffield Utd' is oddschecker's name; the fixture is football-data's
-    'Sheffield United'. Slug comparison must bridge them."""
-    text = "Sheffield Utd v Lincoln\nSheffield Utd -1 5/6\n"
+    'Sheffield United'. Slug comparison must bridge them, inline too."""
+    text = """
+Sheffield Utd v Lincoln
+Sheffield Utd -1 5/6
+"""
     odds = parse_paste_file(text, FIXTURES)
     assert set(odds) == {("Sheffield United", "Lincoln")}
-    assert odds[("Sheffield United", "Lincoln")][0]["line"] == -1.0
+    assert ("home", 1.0) in odds[("Sheffield United", "Lincoln")]
 
 
 def test_paste_file_accepts_decimal_prices():
-    text = "Derby v Wrexham\nDerby -1 2.10\n"
+    text = """
+Derby v Wrexham
+Derby -1 2.10
+"""
     odds = parse_paste_file(text, FIXTURES)
-    assert odds[("Derby", "Wrexham")][0]["best_decimal"] == pytest.approx(2.10)
+    assert odds[("Derby", "Wrexham")][("home", 1.0)][0] == pytest.approx(2.10)
+
+
+def test_paste_file_skips_unfilled_template_rows_silently(caplog):
+    """A generated sheet has hundreds of bare handicaps. Warning on each would
+    bury the real warnings."""
+    text = """
+West Ham v QPR
+West Ham
+-3
+-2
+-1
+"""
+    with caplog.at_level("WARNING"):
+        odds = parse_paste_file(text, FIXTURES)
+    assert odds == {("West Ham", "QPR"): {}}
+    assert "ignored unrecognised line" not in caplog.text
 
 
 def test_paste_file_ignores_comments_and_unknown_fixtures():
     text = """
-# this is a comment
+# a comment
 Arsenal v Chelsea
 Arsenal -1 5/6
 West Ham v QPR
@@ -251,7 +287,7 @@ West Ham -2 11/10
 
 def test_paste_file_empty_input_is_not_an_error():
     assert parse_paste_file("", FIXTURES) == {}
-    assert parse_paste_file("# only a comment\n", FIXTURES) == {}
+    assert parse_paste_file("# only a comment", FIXTURES) == {}
 
 
 def test_paste_ignores_unrecognised_lines():

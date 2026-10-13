@@ -64,6 +64,13 @@ def build_matches() -> tuple[pd.DataFrame, int]:
 
     for path in sorted(RAW_DIR.glob("*.csv")):
         stem = path.stem
+        # Season files are named "<league>_<season>.csv". Anything else in
+        # data/raw/ is not match history -- fixtures.csv lives here too -- and
+        # must be skipped rather than split, which previously raised
+        # "not enough values to unpack" and killed the whole stage.
+        if "_" not in stem:
+            log.debug("skipping non-season file %s", path.name)
+            continue
         league, season = stem.split("_", 1)
         df = _read_one(str(path))
         df["league"] = league

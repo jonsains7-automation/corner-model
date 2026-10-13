@@ -652,36 +652,36 @@ def _same_team(a: str, b: str) -> bool:
 def parse_paste_file(
     text: str,
     fixtures: "list[tuple[str, str]]",
-) -> dict[tuple[str, str], list[dict]]:
-    """Parse a multi-fixture paste into {(home, away): [selection, ...]}.
+) -> dict[tuple[str, str], dict[tuple[str, float], tuple[float, str]]]:
+    """Parse a multi-fixture paste into {(home, away): {(side, row): (odds, book)}}.
 
-    Accepts the two shapes a person actually produces. Copying the grid off
-    the page gives **columns** -- a team name, then its lines beneath it --
-    while typing by hand gives one selection per line. Both work, and they can
-    be mixed:
+    Prices are entered exactly as a bookmaker writes them -- a team and its
+    handicap -- because that is what is on the screen being copied from. One
+    block per fixture, in either of two shapes, and they can be mixed:
 
-        West Ham v QPR
-        West Ham
-        -2    11/10  BoyleSports
-        -2.5  6/4
-        QPR
-        +2    11/10  Coral
+        West Ham v QPR          |   West Ham v QPR
+        West Ham                |   West Ham -2 11/10 BoyleSports
+        -2    11/10             |   QPR +2 10/11
+        QPR                     |
+        +2    10/11             |
 
-        Derby v Wrexham
-        Derby -1 5/6 bet365
+    The returned key is the LADDER ROW, not the pasted handicap. A handicap
+    pair is printed as "home -L" and "away +L" for the same row L, so:
 
-    Rules:
-      * a line naming both teams of a known fixture starts a new block;
-      * a line naming one team of the current fixture sets the active side;
-      * a line starting with a number is a selection for the active side;
-      * `#` comments and blank lines are ignored;
-      * anything unrecognised is skipped with a warning rather than guessed
-        at -- a misread price is worse than a missing one.
+        home  -L  ->  row +L      (home giving L)
+        away  +L  ->  row +L      (away receiving L)
 
-    Team names are matched by slug, so oddschecker's spellings work against
-    football-data's fixtures.
+    i.e. the home handicap's sign is flipped and the away handicap's is kept.
+    Both land on the same row, which is what makes a single signed ladder able
+    to show both sides without a side column.
+
+    Rules: `#` comments and blanks ignored; a bare handicap with no price is
+    an unfilled template row and is skipped silently; a repeated selection
+    replaces the earlier one; anything unrecognised is warned about rather
+    than guessed at. Team names match by slug, so oddschecker's spellings
+    work against football-data's fixtures.
     """
-    out: dict[tuple[str, str], list[dict]] = {}
+    out: dict[tuple[str, str], dict[tuple[str, float], tuple[float, str]]] = {}
     current: tuple[str, str] | None = None
     side: str | None = None
     unmatched: list[str] = []
@@ -690,32 +690,25 @@ def parse_paste_file(
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
-        # A bare handicap with no price is an unfilled template row. Expected,
-        # not an error -- a generated template has hundreds of them and
-        # warning on each would bury the real warnings.
         if _RE_BARE_LINE.match(line):
             continue
 
-        # New fixture block?
         header = _RE_FIXTURE_HEADER.match(line)
         if header:
-            lhs, rhs = header.group(1), header.group(2)
             hit = next(
                 ((h, a) for h, a in fixtures
-                 if _same_team(lhs, h) and _same_team(rhs, a)), None)
+                 if _same_team(header.group(1), h)
+                 and _same_team(header.group(2), a)), None)
             if hit:
-                current = hit
-                out.setdefault(hit, [])
-                side = None
+                current, side = hit, None
+                out.setdefault(hit, {})
                 continue
 
         if current is None:
             unmatched.append(line)
             continue
-
         home, away = current
 
-        # A bare team name switches the active column.
         if _same_team(line, home):
             side = "home"
             continue
@@ -723,84 +716,83 @@ def parse_paste_file(
             side = "away"
             continue
 
-        # Inline form: "West Ham -2 11/10 BoyleSports". Split the leading name
-        # off at the handicap and compare it by slug rather than literally --
-        # a paste says "Sheffield Utd" where the fixture says "Sheffield
-        # United", and a literal prefix test silently drops the whole line.
         inline = _RE_INLINE.match(line)
+        which, payload = side, line
         if inline:
             name, rest = inline.group(1).strip(), inline.group(2)
-            which = ("home" if _same_team(name, home)
+            named = ("home" if _same_team(name, home)
                      else "away" if _same_team(name, away) else None)
-            if which:
-                entry = _parse_selection(rest, which)
-                if entry:
-                    out[current].append(entry)
-                else:
-                    unmatched.append(line)
-                continue
+            if named:
+                which, payload = named, rest
 
-        # Column form: a selection under whichever team is active.
-        if side is None:
+        if which is None:
             unmatched.append(line)
             continue
-        entry = _parse_selection(line, side)
-        if entry:
-            out[current].append(entry)
-        else:
+
+        parsed = _parse_selection(payload)
+        if not parsed:
             unmatched.append(line)
+            continue
+        handicap, decimal, book = parsed
+        row = -handicap if which == "home" else handicap
+        out[current][(which, row)] = (decimal, book)
 
     for line in unmatched:
         log.warning("paste: ignored unrecognised line %r", line)
-
     for key, entries in out.items():
-        log.info("paste: %s v %s -> %d selection(s)", key[0], key[1], len(entries))
+        if entries:
+            log.info("paste: %s v %s -> %d price(s)", key[0], key[1], len(entries))
     return out
 
 
-def _parse_selection(text: str, side: str) -> dict | None:
-    """Parse '-2  11/10  BoyleSports' into one selection dict.
+def _parse_selection(text: str) -> tuple[float, float, str] | None:
+    """Parse '+2  11/10  BoyleSports' into (line, decimal_odds, bookmaker).
 
-    Takes the best price on the line when several are given, so pasting a
-    whole row of bookmakers still yields the best available rather than
-    whichever happened to be leftmost.
+    Takes the best price on the row when several are given, so pasting a whole
+    row of bookmakers yields the best available rather than whichever happened
+    to be leftmost -- which is the entire reason for preferring best price.
     """
     m = _RE_SELECTION.match(text)
     if not m:
         return None
     try:
-        line = float(m.group(1))
+        handicap = float(m.group(1))
     except ValueError:
         return None
 
     tokens = m.group(2).split()
     prices: list[tuple[float, str]] = []
+    words = {"evs", "even", "evens"}
     for i, token in enumerate(tokens):
-        if _FRACTION.match(token) or token.lower() in {"evs", "even", "evens"}:
+        is_frac = bool(_FRACTION.match(token)) or token.lower() in words
+        if is_frac:
             book = ""
-            if i + 1 < len(tokens) and not _FRACTION.match(tokens[i + 1]) \
-                    and tokens[i + 1].lower() not in {"evs", "even", "evens"}:
-                book = tokens[i + 1]
+            nxt = tokens[i + 1] if i + 1 < len(tokens) else None
+            if nxt and not _FRACTION.match(nxt) and nxt.lower() not in words:
+                try:
+                    float(nxt)
+                except ValueError:
+                    book = nxt
             prices.append((fractional_to_decimal(token), book))
         else:
-            # A bare decimal price, e.g. "2.10".
             try:
                 value = float(token)
             except ValueError:
                 continue
             if value > 1.0:
-                prices.append((value, ""))
+                book = ""
+                nxt = tokens[i + 1] if i + 1 < len(tokens) else None
+                if nxt and not _FRACTION.match(nxt) and nxt.lower() not in words:
+                    try:
+                        float(nxt)
+                    except ValueError:
+                        book = nxt
+                prices.append((value, book))
 
     if not prices:
         return None
     best_decimal, best_book = max(prices, key=lambda t: t[0])
-    return {
-        "side": side,
-        "line": line,
-        "best_decimal": best_decimal,
-        "bookmaker": best_book,
-        "n_prices": len(prices),
-    }
+    return handicap, best_decimal, best_book
 
 
 def parse_pasted_ladder(text: str, home: str, away: str) -> list[dict]:

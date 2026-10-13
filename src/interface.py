@@ -1,22 +1,22 @@
-"""Matchday interface: fixtures, best available prices, model fair odds, value.
+"""Matchday interface: fixtures, model fair odds, best available prices, value.
 
 Renders a self-contained HTML file to `output/` plus a terminal summary. Self
 contained on purpose -- no server, no CDN, opens straight from disk and works
 offline, which is what you want from something consulted ten minutes before
 kick-off.
 
+One row per handicap line, written from the home side's point of view: a
+positive line demands that many more home corners, a negative one is a head
+start for the home team. Both selections of a line sit on the same row, so
+there is no side column to misread -- "away +L" is simply the other half of
+row L.
+
 A selection is flagged when the **best available price is longer than the
-model's fair odds**. That is where edge lives. Flagging the reverse would
-systematically surface losing bets, so the direction is asserted in the tests
-rather than left to a comment.
+model's fair odds**. Fair odds remove the push from the book, (W+L)/W, because
+a tie returns the stake; the naive 1/P treats that as a loss and would hide
+real value.
 
-The book percentage is shown beside the flags. Against a single bookmaker the
-margin on this market is around 12.5%; across best prices from different books
-it collapses and can fall below 100%, which is an arbitrage. A flag that
-ignores the vig fires constantly and means nothing, so the overround is always
-on screen next to it.
-
-Model-only mode (no odds at all) is supported and useful: it shows what the
+Model-only mode (no prices at all) is supported and useful: it shows what the
 model thinks before any prices are pulled, at zero scraping cost.
 """
 
@@ -29,7 +29,7 @@ from datetime import datetime
 import numpy as np
 import pandas as pd
 
-from src.betting import book_percentage, price_ladder, suspect_lines
+from src.betting import book_percentage, price_ladder
 from src.config import (
     BETTING_LEAGUES, HANDICAP_LINES, OUTPUT_DIR, PASTED_ODDS_FILE,
 )
@@ -41,21 +41,72 @@ log = logging.getLogger(__name__)
 
 OUTPUT_HTML = OUTPUT_DIR / "matchday.html"
 
+# Teams whose rolling form window spans more than one division carry a known
+# bias: the features are league-blind, so a relegated or promoted side is
+# described partly by matches against opposition it no longer faces. Flagged
+# per fixture rather than silently priced.
+MIXED_WINDOW_NOTE = (
+    "form window spans more than one division, so the model understates or "
+    "overstates this side's current level"
+)
+
+
+def _truthy(col: pd.Series) -> pd.Series:
+    """Boolean mask from a column that may hold NaN for unpriced rows.
+
+    `fillna(False)` on an object-dtype column is deprecated in pandas 2.x and
+    noisy, and `== True` would silently treat a NaN as False without saying
+    so. This is explicit about the intent: missing means not flagged.
+    """
+    return col.apply(lambda v: bool(v) if pd.notna(v) else False)
+
+
+def load_pasted_odds(fixtures: pd.DataFrame) -> dict:
+    """Read `data/pasted_odds.txt` if present.
+
+    Absent is a normal state, not an error -- the interface works model-only.
+    """
+    if not PASTED_ODDS_FILE.exists():
+        log.info("no paste file at %s -- model-only mode", PASTED_ODDS_FILE)
+        return {}
+
+    text = PASTED_ODDS_FILE.read_text(encoding="utf-8")
+    pairs = list(zip(fixtures["HomeTeam"], fixtures["AwayTeam"]))
+    odds = parse_paste_file(text, pairs)
+    n = sum(len(v) for v in odds.values())
+    log.info("paste file: %d price(s) across %d fixture(s)", n, len(odds))
+    return odds
+
+
+def mixed_league_teams(fixtures: pd.DataFrame, window: int = 20) -> set[str]:
+    """Teams whose last `window` matches are not all in one division."""
+    from src.config import TEAM_MATCHES_PARQUET
+
+    tm = pd.read_parquet(TEAM_MATCHES_PARQUET, columns=["team", "date", "league"])
+    out: set[str] = set()
+    names = set(fixtures["HomeTeam"]) | set(fixtures["AwayTeam"])
+    for team, grp in tm[tm["team"].isin(names)].groupby("team"):
+        recent = grp.sort_values("date").tail(window)
+        if recent["league"].nunique() > 1:
+            out.add(str(team))
+    return out
+
 
 def build_rows(
     fixtures: pd.DataFrame,
-    odds: dict[tuple[str, str], list[dict]] | None = None,
+    odds: dict | None = None,
     lines: list[float] | None = None,
 ) -> pd.DataFrame:
     """Price every line of every priceable fixture.
 
     Args:
         fixtures: output of `load_fixtures`.
-        odds: {(home, away): [ {side, line, best_decimal, bookmaker}, ... ]}
-        lines: handicaps to price; defaults to HANDICAP_LINES.
+        odds: {(home, away): {(side, line): (decimal_odds, bookmaker)}}
+        lines: ladder rows to price; defaults to HANDICAP_LINES.
     """
     lines = lines if lines is not None else HANDICAP_LINES
     odds = odds or {}
+    mixed = mixed_league_teams(fixtures)
     frames = []
 
     for _, fx in fixtures.iterrows():
@@ -73,39 +124,16 @@ def build_rows(
             log.warning("predict_match failed for %s v %s: %s", home, away, exc)
             continue
 
-        entries = odds.get((home, away), [])
-        # A ladder whose prices are not monotonic in the handicap is
-        # internally inconsistent, and the usual cause is a line paired with
-        # the wrong price. Such a pair generates a large fictional edge, so
-        # neither member is allowed to flag value.
-        suspect = suspect_lines(entries)
-        if suspect:
-            log.warning(
-                "%s v %s: %d selection(s) have non-monotonic prices and will "
-                "NOT be flagged as value: %s",
-                home, away, len(suspect),
-                ", ".join(f"{s} {l:+g}" for s, l in sorted(suspect)),
-            )
-
-        priced = {}
-        for entry in entries:
-            priced[(entry["side"], float(entry["line"]))] = (
-                float(entry["best_decimal"]), entry.get("bookmaker", ""))
-
-        ladder = price_ladder(table, lines, prices=priced or None)
-        if suspect and "value" in ladder.columns:
-            mask = ladder.apply(
-                lambda r: (r["side"], float(r["line"])) in suspect, axis=1)
-            ladder.loc[mask, "value"] = False
-            ladder["suspect"] = mask
-        elif "value" in ladder.columns:
-            ladder["suspect"] = False
+        ladder = price_ladder(table, lines,
+                              prices=odds.get((home, away)) or None)
         ladder.insert(0, "div", fx["Div"])
         ladder.insert(1, "kickoff", fx["kickoff"])
         ladder.insert(2, "home", home)
         ladder.insert(3, "away", away)
         ladder["mu_h"] = table.attrs.get("mu_h")
         ladder["mu_a"] = table.attrs.get("mu_a")
+        caution = [t for t in (home, away) if t in mixed]
+        ladder["caution"] = ", ".join(caution)
         frames.append(ladder)
 
     if not frames:
@@ -114,185 +142,231 @@ def build_rows(
 
 
 def _fixture_book_pct(group: pd.DataFrame) -> float | None:
-    """Overround across the two sides of each whole/half line, averaged.
+    """Overround per line, averaged over the lines that have both sides.
 
-    Computed per line (home vs away are the two selections of one 2-way
-    market), not across the whole ladder -- summing implied probabilities over
-    every line would be meaningless.
+    Computed per line, because home and away are the two selections of one
+    market; summing implied probabilities across different lines would be
+    meaningless.
     """
+    if not {"best_home", "best_away"} <= set(group.columns):
+        return None
     pcts = []
-    for line, pair in group.groupby("line"):
-        prices = pair["best_decimal"].dropna()
-        if len(prices) == 2:
-            pcts.append(book_percentage(list(prices)))
+    for _, r in group.iterrows():
+        h, a = r.get("best_home"), r.get("best_away")
+        if pd.notna(h) and pd.notna(a):
+            pcts.append(book_percentage([float(h), float(a)]))
     return float(np.mean(pcts)) if pcts else None
 
 
+def _has_prices(rows: pd.DataFrame) -> bool:
+    cols = [c for c in ("best_home", "best_away") if c in rows.columns]
+    return bool(cols) and bool(rows[cols].notna().any().any())
+
+
+def flagged_rows(rows: pd.DataFrame) -> pd.DataFrame:
+    """Long-form table of the value selections, one per flagged side."""
+    out = []
+    for side in ("home", "away"):
+        vcol, ecol, bcol, kcol = (f"value_{side}", f"edge_{side}",
+                                  f"best_{side}", f"book_{side}")
+        if vcol not in rows.columns:
+            continue
+        hit = rows[_truthy(rows[vcol])]
+        for _, r in hit.iterrows():
+            out.append({
+                "div": r["div"], "kickoff": r["kickoff"],
+                "fixture": f'{r["home"]} v {r["away"]}',
+                "selection": (f'{r["home"]} {-r["line"]:+g}' if side == "home"
+                              else f'{r["away"]} {r["line"]:+g}'),
+                "fair": r[f"fair_{side}"], "best": r[bcol],
+                "edge_pct": r[ecol], "bookmaker": r.get(kcol, "") or "",
+                "caution": r.get("caution", ""),
+            })
+    df = pd.DataFrame(out)
+    return df.sort_values("edge_pct", ascending=False) if not df.empty else df
+
+
 def render_html(rows: pd.DataFrame, generated: datetime) -> str:
-    has_odds = "best_decimal" in rows.columns and rows["best_decimal"].notna().any()
-    flagged = rows[rows.get("value", False) == True] if has_odds else rows.iloc[0:0]  # noqa: E712
+    has_odds = _has_prices(rows)
+    flags = flagged_rows(rows) if has_odds else pd.DataFrame()
 
     def esc(v) -> str:
         return html_lib.escape(str(v))
 
-    parts: list[str] = []
-    parts.append(f"""<!doctype html>
+    def num(v, fmt="{:.2f}") -> str:
+        return fmt.format(float(v)) if pd.notna(v) else "&mdash;"
+
+    parts: list[str] = [f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Corner Handicap Matchday</title>
 <style>
   :root {{
-    --bg: #ffffff; --fg: #15171a; --muted: #5e636b; --line: #e3e6ea;
-    --card: #f7f8fa; --value: #0a7d33; --value-bg: #e6f6ea;
-    --neg: #a3341f; --accent: #1b4ed8;
+    --bg:#fff; --fg:#15171a; --muted:#5e636b; --line:#e3e6ea; --card:#f7f8fa;
+    --value:#0a7d33; --value-bg:#e6f6ea; --neg:#a3341f; --accent:#1b4ed8;
+    --caution:#8a5a00; --caution-bg:#fdf4e3;
   }}
   @media (prefers-color-scheme: dark) {{
     :root:not([data-theme="light"]) {{
-      --bg: #0f1115; --fg: #e8eaed; --muted: #9aa0a8; --line: #272b31;
-      --card: #171a1f; --value: #4ade80; --value-bg: #11291a;
-      --neg: #f4845f; --accent: #7aa2ff;
+      --bg:#0f1115; --fg:#e8eaed; --muted:#9aa0a8; --line:#272b31;
+      --card:#171a1f; --value:#4ade80; --value-bg:#11291a; --neg:#f4845f;
+      --accent:#7aa2ff; --caution:#e8b964; --caution-bg:#2a2112;
     }}
   }}
   :root[data-theme="dark"] {{
-    --bg: #0f1115; --fg: #e8eaed; --muted: #9aa0a8; --line: #272b31;
-    --card: #171a1f; --value: #4ade80; --value-bg: #11291a;
-    --neg: #f4845f; --accent: #7aa2ff;
+    --bg:#0f1115; --fg:#e8eaed; --muted:#9aa0a8; --line:#272b31;
+    --card:#171a1f; --value:#4ade80; --value-bg:#11291a; --neg:#f4845f;
+    --accent:#7aa2ff; --caution:#e8b964; --caution-bg:#2a2112;
   }}
-  * {{ box-sizing: border-box; }}
-  body {{ margin: 0; background: var(--bg); color: var(--fg);
-    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }}
-  .wrap {{ max-width: 1180px; margin: 0 auto; padding: 24px 16px 64px; }}
-  h1 {{ font-size: 1.5rem; margin: 0 0 4px; letter-spacing: -0.01em; }}
-  .sub {{ color: var(--muted); font-size: 0.875rem; margin-bottom: 24px; }}
-  .banner {{ background: var(--card); border: 1px solid var(--line);
-    border-radius: 10px; padding: 14px 16px; margin-bottom: 24px;
-    font-size: 0.875rem; color: var(--muted); }}
-  .banner strong {{ color: var(--fg); }}
-  details {{ border: 1px solid var(--line); border-radius: 10px;
-    margin-bottom: 12px; background: var(--card); overflow: hidden; }}
-  summary {{ padding: 12px 16px; cursor: pointer; font-weight: 600;
-    display: flex; flex-wrap: wrap; gap: 10px; align-items: baseline; }}
-  summary::-webkit-details-marker {{ display: none; }}
-  .div {{ font-size: 0.7rem; letter-spacing: 0.08em; text-transform: uppercase;
-    color: var(--accent); }}
-  .ko {{ color: var(--muted); font-weight: 400; font-size: 0.8rem; }}
-  .mu {{ color: var(--muted); font-weight: 400; font-size: 0.8rem;
-    margin-left: auto; font-variant-numeric: tabular-nums; }}
-  .pill {{ font-size: 0.72rem; padding: 2px 8px; border-radius: 99px;
-    background: var(--value-bg); color: var(--value); font-weight: 700; }}
-  table {{ width: 100%; border-collapse: collapse; font-size: 0.85rem; }}
-  th, td {{ padding: 7px 10px; text-align: right; white-space: nowrap;
-    border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }}
-  th {{ color: var(--muted); font-weight: 600; text-align: right;
-    font-size: 0.72rem; letter-spacing: 0.04em; text-transform: uppercase; }}
-  td.l, th.l {{ text-align: left; }}
-  tr.value td {{ background: var(--value-bg); }}
-  tr.value td.edge {{ color: var(--value); font-weight: 700; }}
-  td.push {{ color: var(--muted); }}
-  .tablewrap {{ overflow-x: auto; }}
-  .neg {{ color: var(--neg); }}
-  .empty {{ color: var(--muted); padding: 16px; font-size: 0.875rem; }}
-  footer {{ margin-top: 32px; color: var(--muted); font-size: 0.78rem;
-    border-top: 1px solid var(--line); padding-top: 16px; }}
+  *{{box-sizing:border-box}}
+  body{{margin:0;background:var(--bg);color:var(--fg);
+    font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}}
+  .wrap{{max-width:1180px;margin:0 auto;padding:24px 16px 64px}}
+  h1{{font-size:1.5rem;margin:0 0 4px;letter-spacing:-.01em}}
+  h2{{font-size:1rem;margin:28px 0 10px}}
+  .sub{{color:var(--muted);font-size:.875rem;margin-bottom:20px}}
+  .banner{{background:var(--card);border:1px solid var(--line);border-radius:10px;
+    padding:14px 16px;margin-bottom:20px;font-size:.875rem;color:var(--muted)}}
+  .banner strong{{color:var(--fg)}}
+  details{{border:1px solid var(--line);border-radius:10px;margin-bottom:12px;
+    background:var(--card);overflow:hidden}}
+  summary{{padding:12px 16px;cursor:pointer;font-weight:600;display:flex;
+    flex-wrap:wrap;gap:10px;align-items:baseline}}
+  summary::-webkit-details-marker{{display:none}}
+  .div{{font-size:.7rem;letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}}
+  .ko{{color:var(--muted);font-weight:400;font-size:.8rem}}
+  .mu{{color:var(--muted);font-weight:400;font-size:.8rem;margin-left:auto;
+    font-variant-numeric:tabular-nums}}
+  .pill{{font-size:.72rem;padding:2px 8px;border-radius:99px;
+    background:var(--value-bg);color:var(--value);font-weight:700}}
+  .pill.care{{background:var(--caution-bg);color:var(--caution)}}
+  table{{width:100%;border-collapse:collapse;font-size:.85rem}}
+  th,td{{padding:7px 10px;text-align:right;white-space:nowrap;
+    border-top:1px solid var(--line);font-variant-numeric:tabular-nums}}
+  th{{color:var(--muted);font-weight:600;font-size:.72rem;letter-spacing:.04em;
+    text-transform:uppercase}}
+  td.l,th.l{{text-align:left}}
+  td.sep{{border-left:1px solid var(--line)}}
+  th.sep{{border-left:1px solid var(--line)}}
+  tr.v-home td.hgrp,tr.v-away td.agrp{{background:var(--value-bg)}}
+  tr.v-home td.hedge,tr.v-away td.aedge{{color:var(--value);font-weight:700}}
+  td.push{{color:var(--muted)}}
+  .neg{{color:var(--neg)}}
+  .tablewrap{{overflow-x:auto}}
+  .empty{{color:var(--muted);padding:16px;font-size:.875rem}}
+  .care{{color:var(--caution);font-size:.8rem;font-weight:400}}
+  footer{{margin-top:32px;color:var(--muted);font-size:.78rem;
+    border-top:1px solid var(--line);padding-top:16px}}
 </style></head><body><div class="wrap">
 <h1>Corner Handicap Matchday</h1>
 <div class="sub">Generated {esc(generated.strftime('%a %d %b %Y, %H:%M'))}
- &middot; {esc(', '.join(BETTING_LEAGUES))}
- &middot; model <code>negbin_copula</code></div>""")
+ &middot; {esc(', '.join(BETTING_LEAGUES))} &middot; model <code>negbin_copula</code></div>"""]
 
     if has_odds:
         parts.append(f"""<div class="banner">
-<strong>{len(flagged)} selection(s) flagged.</strong> A row is flagged when the
+<strong>{len(flags)} selection(s) flagged.</strong> A side is flagged when the
 best available price is <strong>longer</strong> than the model's fair odds.
-Fair odds on whole lines are computed with the push removed
-(<code>(W+L)/W</code>), because a tie returns the stake &mdash; using
-<code>1/W</code> would treat a push as a loss and hide real value.
-Check the book&nbsp;% beside each fixture: a flag that ignores the overround
-means little.</div>""")
+Fair odds take the push out of the book (<code>(W+L)/W</code>) because a tie
+returns the stake &mdash; <code>1/W</code> would count that as a loss and hide
+real value. Check the book&nbsp;% on each fixture: a flag that ignores the
+overround means little.</div>""")
     else:
         parts.append("""<div class="banner">
 <strong>Model-only view &mdash; no prices loaded.</strong> These are the
 model's fair odds for each line. Nothing is flagged because there is nothing
-to compare against. Pull prices, or paste a ladder, to get value flags.</div>""")
+to compare against. Enter prices in <code>data/pasted_odds.txt</code> and
+re-run for value flags.</div>""")
+
+    if not flags.empty:
+        parts.append('<h2>Value</h2><div class="tablewrap"><table><thead><tr>'
+                     '<th class="l">div</th><th class="l">fixture</th>'
+                     '<th class="l">selection</th><th>fair</th><th>best</th>'
+                     '<th class="l">book</th><th>edge</th>'
+                     '<th class="l">note</th></tr></thead><tbody>')
+        for _, r in flags.iterrows():
+            parts.append(
+                f'<tr><td class="l">{esc(r["div"])}</td>'
+                f'<td class="l">{esc(r["fixture"])}</td>'
+                f'<td class="l">{esc(r["selection"])}</td>'
+                f'<td>{num(r["fair"])}</td><td>{num(r["best"])}</td>'
+                f'<td class="l">{esc(r["bookmaker"])}</td>'
+                f'<td class="hedge" style="color:var(--value);font-weight:700">'
+                f'{r["edge_pct"]:+.1f}%</td>'
+                f'<td class="l care">{esc(r["caution"])}</td></tr>')
+        parts.append("</tbody></table></div>")
 
     if rows.empty:
         parts.append('<div class="empty">No priceable fixtures.</div>')
     else:
+        parts.append("<h2>All fixtures</h2>")
         for (div, home, away, ko), g in rows.groupby(
                 ["div", "home", "away", "kickoff"], sort=False):
-            n_val = int(g.get("value", pd.Series(dtype=bool)).sum()) if has_odds else 0
+            n_val = 0
+            for side in ("home", "away"):
+                col = f"value_{side}"
+                if col in g.columns:
+                    n_val += int(_truthy(g[col]).sum())
             pct = _fixture_book_pct(g) if has_odds else None
             pill = f'<span class="pill">{n_val} value</span>' if n_val else ""
+            care = str(g["caution"].iloc[0] or "")
+            carepill = (f'<span class="pill care">{esc(care)}: mixed division</span>'
+                        if care else "")
             bookpct = (f'<span class="ko">book {pct * 100:.1f}%</span>'
                        if pct is not None else "")
-            mu_h = g["mu_h"].iloc[0]
-            mu_a = g["mu_a"].iloc[0]
             parts.append(f"""<details{' open' if n_val else ''}>
 <summary><span class="div">{esc(div)}</span>
-{esc(home)} v {esc(away)} {pill} {bookpct}
+{esc(home)} v {esc(away)} {pill} {carepill} {bookpct}
 <span class="ko">{esc(ko.strftime('%a %d %b %H:%M'))}</span>
-<span class="mu">&mu;<sub>h</sub> {mu_h:.2f} &nbsp; &mu;<sub>a</sub> {mu_a:.2f}</span>
+<span class="mu">&mu; {g["mu_h"].iloc[0]:.2f} &ndash; {g["mu_a"].iloc[0]:.2f}</span>
 </summary><div class="tablewrap"><table>
 <thead><tr>
-<th class="l">side</th><th class="l">line</th>
-<th>win</th><th>push</th><th>lose</th>
-<th>fair</th><th>best</th><th class="l">book</th><th>edge</th>
+<th class="l">line</th><th>push</th>
+<th class="sep">{esc(home)[:14]} win</th><th>fair</th><th>best</th>
+<th class="l">book</th><th>edge</th>
+<th class="sep">{esc(away)[:14]} win</th><th>fair</th><th>best</th>
+<th class="l">book</th><th>edge</th>
 </tr></thead><tbody>""")
             for _, r in g.iterrows():
-                is_val = bool(r.get("value", False))
-                best = r.get("best_decimal")
-                has_price = best is not None and not pd.isna(best)
-                edge = r.get("edge_pct")
-                has_edge = has_price and edge is not None and not pd.isna(edge)
-
-                best_cell = f"{best:.2f}" if has_price else "&mdash;"
-                edge_cell = f"{edge:+.1f}%" if has_edge else "&mdash;"
-                edge_cls = "edge neg" if (has_edge and edge < 0 and not is_val) else "edge"
-                # Grey a push column that can never fire, so whole vs half
-                # lines are distinguishable at a glance.
+                cls = []
+                if r.get("value_home"):
+                    cls.append("v-home")
+                if r.get("value_away"):
+                    cls.append("v-away")
                 push_cls = "push" if r["p_push"] == 0 else ""
 
-                parts.append(
-                    f'<tr class="{"value" if is_val else ""}">'
-                    f'<td class="l">{esc(r["side"])}</td>'
-                    f'<td class="l">{r["line"]:+g}</td>'
-                    f'<td>{r["p_win"]:.3f}</td>'
-                    f'<td class="{push_cls}">{r["p_push"]:.3f}</td>'
-                    f'<td>{r["p_lose"]:.3f}</td>'
-                    f'<td>{r["fair_decimal"]:.2f}</td>'
-                    f'<td>{best_cell}</td>'
-                    f'<td class="l">{esc(r.get("bookmaker", "") or "")}</td>'
-                    f'<td class="{edge_cls}">{edge_cell}</td></tr>'
-                )
+                cells = [f'<td class="l">{r["line"]:+g}</td>',
+                         f'<td class="{push_cls}">{100*r["p_push"]:.1f}%</td>']
+                for side, grp in (("home", "hgrp"), ("away", "agrp")):
+                    edge = r.get(f"edge_{side}")
+                    has_e = pd.notna(edge)
+                    ecls = f"{side[0]}edge"
+                    if has_e and not r.get(f"value_{side}") and edge < 0:
+                        ecls += " neg"
+                    cells += [
+                        f'<td class="sep {grp}">{100*r[f"p_{side}"]:.1f}%</td>',
+                        f'<td class="{grp}">{num(r[f"fair_{side}"])}</td>',
+                        f'<td class="{grp}">{num(r.get(f"best_{side}"))}</td>',
+                        f'<td class="l {grp}">{esc(r.get(f"book_{side}", "") or "")}</td>',
+                        f'<td class="{ecls} {grp}">'
+                        f'{f"{edge:+.1f}%" if has_e else "&mdash;"}</td>',
+                    ]
+                parts.append(f'<tr class="{" ".join(cls)}">{"".join(cells)}</tr>')
             parts.append("</tbody></table></div></details>")
 
     parts.append("""<footer>
-Difference convention is home&nbsp;&minus;&nbsp;away corners. Whole lines push
-on an exact tie and the stake is returned; half lines cannot push. Prices are
-the best found across bookmakers at generation time and move &mdash; a stale
-price against a fresh model number is a false flag. The model
-under-predicts large home-corner wins by about 2pp on validation, so it is
-conservative on the longest home lines.
+Lines are written from the home side's point of view: row <code>+2</code> is
+home&nbsp;&minus;2 and away&nbsp;+2, the two sides of one market. Difference is
+home minus away corners. A whole line returns the stake on an exact tie; half
+lines cannot push. Prices are the best found at generation time and move &mdash;
+a stale price against a fresh model number is a false flag.
+<br><br>
+Known limits: the model runs about 2pp light on the
+<code>&ge;+5</code> region, so the longest home lines are conservative. Rolling
+form ignores division, so a team marked <em>mixed division</em> is described
+partly by matches against opposition it no longer faces &mdash; treat those
+fixtures as low confidence.
 </footer></div></body></html>""")
     return "".join(parts)
-
-
-def load_pasted_odds(fixtures: pd.DataFrame) -> dict:
-    """Read `data/pasted_odds.txt` if present.
-
-    Silently absent is fine -- the interface works in model-only mode, so a
-    missing paste file is a normal state rather than an error.
-    """
-    if not PASTED_ODDS_FILE.exists():
-        log.info("no paste file at %s -- model-only mode", PASTED_ODDS_FILE)
-        return {}
-
-    text = PASTED_ODDS_FILE.read_text(encoding="utf-8")
-    pairs = list(zip(fixtures["HomeTeam"], fixtures["AwayTeam"]))
-    odds = parse_paste_file(text, pairs)
-    n = sum(len(v) for v in odds.values())
-    log.info("paste file: %d selection(s) across %d fixture(s)", n, len(odds))
-    return odds
 
 
 def run() -> None:
@@ -311,52 +385,28 @@ def run() -> None:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     OUTPUT_HTML.write_text(render_html(rows, generated), encoding="utf-8")
 
-    has_odds = "best_decimal" in rows.columns and rows["best_decimal"].notna().any()
-
-    if has_odds:
-        priced = rows[rows["best_decimal"].notna()]
-        flagged = priced[priced["value"] == True].copy()  # noqa: E712
-        flagged = flagged.sort_values("edge_pct", ascending=False)
-
+    if _has_prices(rows):
+        flags = flagged_rows(rows)
         log.info("")
-        log.info("=" * 92)
-        log.info("VALUE  —  best price LONGER than model fair odds  (%d of %d priced)",
-                 len(flagged), len(priced))
-        log.info("=" * 92)
-        if flagged.empty:
-            log.info("  none. No priced selection is longer than the model's fair odds.")
+        log.info("=" * 96)
+        log.info("VALUE  -  best price longer than model fair odds (%d)", len(flags))
+        log.info("=" * 96)
+        if flags.empty:
+            log.info("  none")
         else:
-            log.info("  %-4s %-30s %-5s %-6s %7s %7s %7s  %s", "div", "fixture",
-                     "side", "line", "fair", "best", "edge", "book")
-            for _, r in flagged.iterrows():
-                log.info("  %-4s %-30s %-5s %+6g %7.2f %7.2f %+6.1f%%  %s",
-                         r["div"], f'{r["home"]} v {r["away"]}'[:30],
-                         r["side"], r["line"], r["fair_decimal"],
-                         r["best_decimal"], r["edge_pct"],
-                         r.get("bookmaker", "") or "-")
-        log.info("=" * 92)
-        log.info("Edge is net of nothing — check the book %% on each fixture in the")
-        log.info("page before acting; a flag that ignores the overround means little.")
+            log.info("  %-4s %-28s %-22s %7s %7s %8s  %s", "div", "fixture",
+                     "selection", "fair", "best", "edge", "book")
+            for _, r in flags.iterrows():
+                log.info("  %-4s %-28s %-22s %7.2f %7.2f %+7.1f%%  %s",
+                         r["div"], r["fixture"][:28], r["selection"][:22],
+                         r["fair"], r["best"], r["edge_pct"],
+                         r["bookmaker"] or "-")
+                if r["caution"]:
+                    log.info("       ^ caution: %s (%s)", r["caution"],
+                             MIXED_WINDOW_NOTE)
+        log.info("=" * 96)
     else:
-        log.info("")
-        log.info("=" * 78)
-        log.info("MODEL FAIR ODDS  (no prices loaded — model-only mode)")
-        log.info("=" * 78)
-        log.info("%-4s %-34s %7s %7s %7s", "div", "fixture", "line",
-                 "fair_h", "fair_a")
-        for (div, home, away, _), g in rows.groupby(
-                ["div", "home", "away", "kickoff"], sort=False):
-            name = f"{home} v {away}"
-            for line in (-2.0, -1.0, 0.0, 1.0, 2.0):
-                h = g[(g["side"] == "home") & (g["line"] == line)]
-                a = g[(g["side"] == "away") & (g["line"] == line)]
-                if h.empty or a.empty:
-                    continue
-                log.info("%-4s %-34s %+7g %7.2f %7.2f", div, name[:34], line,
-                         h["fair_decimal"].iloc[0], a["fair_decimal"].iloc[0])
-                name = ""
-        log.info("=" * 78)
-        log.info("Paste prices into %s and re-run to get value flags.",
+        log.info("no prices loaded -- model-only. Enter prices in %s",
                  PASTED_ODDS_FILE)
 
     log.info("wrote %s (%d rows across %d fixtures)", OUTPUT_HTML,

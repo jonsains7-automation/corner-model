@@ -26,49 +26,54 @@ log = logging.getLogger(__name__)
 
 DIV_NAMES = {"E1": "Championship", "E2": "League 1", "E3": "League 2"}
 
+PY = r'& "C:\Users\jonsa\Miniconda3\envs\corner-model\python.exe"'
+
 HEADER = """\
-# ═════════════════════════════════════════════════════════════════════════
-# CORNER HANDICAP PRICES — {generated}
+# =========================================================================
+# CORNER HANDICAP PRICES - {generated}
 # {n_fixtures} fixtures ({leagues})
 #
 # Fill in prices, then run:
-#     & "C:\\Users\\jonsa\\Miniconda3\\envs\\corner-model\\python.exe" -m src interface
+#     {py} -m src interface
 #
-# Regenerate this file for a new matchday with:
-#     & "C:\\Users\\jonsa\\Miniconda3\\envs\\corner-model\\python.exe" -m src template
-# ═════════════════════════════════════════════════════════════════════════
+# Regenerate for a new matchday with:
+#     {py} -m src template
+# =========================================================================
 #
 # HOW TO FILL IT IN
 #
-# Every fixture and every line from {lo:+g} to {hi:+g} is already laid out. Just type
-# the price after the number:
+# Every fixture, both teams, and every handicap from {lo:+g} to {hi:+g} is
+# already laid out. Type the price after the number:
 #
-#     -2            <- leave it, this line gets ignored
+#     -2            <- leave it, this row is ignored
 #     -2    11/10   <- priced, this one counts
 #
-# You do NOT need to fill in every line. Leave the ones the bookmaker
-# doesn't offer exactly as they are — blank rows are skipped silently.
+# You do NOT need to fill in every row. Leave the ones the bookmaker does not
+# offer exactly as they are - blank rows are skipped silently.
 #
-# ADD THE BOOKMAKER after the price and it shows in the table, so you know
+# Enter the handicap EXACTLY as the bookmaker writes it for that team, under
+# that team's name. A pair prints as "home -2" and "away +2": those are the
+# two sides of one market, and the page shows them on a single row.
+#
+# ADD THE BOOKMAKER after the price and it appears in the table, so you know
 # where to place the bet:
 #
 #     -2    11/10  BoyleSports
 #
-# SEVERAL PRICES ON ONE LINE: paste a whole row of bookmakers and the BEST
-# is taken automatically, not the first:
+# SEVERAL PRICES ON ONE ROW: paste a whole row of bookmakers and the BEST is
+# taken automatically, not the first:
 #
 #     -2    10/11 bet365  11/10 BoyleSports  1/1 Coral
 #
 # Fractional (11/10, 2/5, evs) or decimal (2.10) both work.
 #
-# SIGN CONVENTION: the handicap is from that team's point of view, exactly as
-# oddschecker shows it. "West Ham -2" needs West Ham to win the corner count
-# by 3 or more. Whole lines (-2, -1, 0) PUSH on an exact tie and the stake
-# comes back; half lines (-2.5) cannot push.
+# SETTLEMENT: a whole line returns the stake on an exact tie - "away +2" with
+# the home side winning the corner count by exactly 2 is a push. Half lines
+# (-2.5) cannot push.
 #
-# Delete whole fixture blocks you don't care about — it makes the file much
-# easier to work through.
-# ═════════════════════════════════════════════════════════════════════════
+# Delete whole fixture blocks you do not care about - it makes the file much
+# quicker to work through.
+# =========================================================================
 """
 
 
@@ -81,7 +86,7 @@ def build_template(fixtures: pd.DataFrame,
         generated=datetime.now().strftime("%a %d %b %Y, %H:%M"),
         n_fixtures=len(fixtures),
         leagues=", ".join(f"{d} {DIV_NAMES.get(d, d)}" for d in BETTING_LEAGUES),
-        lo=lo, hi=hi,
+        lo=lo, hi=hi, py=PY,
     )]
 
     for _, fx in fixtures.iterrows():
@@ -91,7 +96,7 @@ def build_template(fixtures: pd.DataFrame,
         note = "" if fx["priceable"] else "   [MODEL CANNOT PRICE THIS ONE]"
 
         out.append("")
-        out.append(f"# ── {div} {DIV_NAMES.get(div, div):12} {ko}{note}")
+        out.append(f"# -- {div} {DIV_NAMES.get(div, div):12} {ko}{note}")
         out.append(f"{home} v {away}")
         for team in (home, away):
             out.append(team)
@@ -104,7 +109,7 @@ def build_template(fixtures: pd.DataFrame,
 def run() -> None:
     fixtures = load_fixtures(force=True)
     if fixtures.empty:
-        log.warning("no fixtures in scope — nothing to write")
+        log.warning("no fixtures in scope - nothing to write")
         return
 
     text = build_template(fixtures)
@@ -120,10 +125,10 @@ def run() -> None:
     PASTED_ODDS_FILE.parent.mkdir(parents=True, exist_ok=True)
     PASTED_ODDS_FILE.write_text(text, encoding="utf-8")
 
-    n_lines = len(HANDICAP_LINES) * 2 * len(fixtures)
+    n_rows = len(HANDICAP_LINES) * 2 * len(fixtures)
     log.info("wrote %s", PASTED_ODDS_FILE)
-    log.info("  %d fixtures, %d fillable rows (%d lines x 2 sides each)",
-             len(fixtures), n_lines, len(HANDICAP_LINES))
+    log.info("  %d fixtures, %d fillable rows (%d lines x 2 teams each)",
+             len(fixtures), n_rows, len(HANDICAP_LINES))
     log.info("  unpriceable fixtures flagged inline: %d",
              int((~fixtures["priceable"]).sum()))
     log.info("")

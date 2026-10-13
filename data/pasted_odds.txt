@@ -1,53 +1,56 @@
-# ═════════════════════════════════════════════════════════════════════════
-# CORNER HANDICAP PRICES — Fri 09 Oct 2026, 15:47
+# =========================================================================
+# CORNER HANDICAP PRICES - Tue 13 Oct 2026, 06:48
 # 36 fixtures (E1 Championship, E2 League 1, E3 League 2)
 #
 # Fill in prices, then run:
 #     & "C:\Users\jonsa\Miniconda3\envs\corner-model\python.exe" -m src interface
 #
-# Regenerate this file for a new matchday with:
+# Regenerate for a new matchday with:
 #     & "C:\Users\jonsa\Miniconda3\envs\corner-model\python.exe" -m src template
-# ═════════════════════════════════════════════════════════════════════════
+# =========================================================================
 #
 # HOW TO FILL IT IN
 #
-# Every fixture and every line from -3 to +3 is already laid out. Just type
-# the price after the number:
+# Every fixture, both teams, and every handicap from -3 to +3 is
+# already laid out. Type the price after the number:
 #
-#     -2            <- leave it, this line gets ignored
+#     -2            <- leave it, this row is ignored
 #     -2    11/10   <- priced, this one counts
 #
-# You do NOT need to fill in every line. Leave the ones the bookmaker
-# doesn't offer exactly as they are — blank rows are skipped silently.
+# You do NOT need to fill in every row. Leave the ones the bookmaker does not
+# offer exactly as they are - blank rows are skipped silently.
 #
-# ADD THE BOOKMAKER after the price and it shows in the table, so you know
+# Enter the handicap EXACTLY as the bookmaker writes it for that team, under
+# that team's name. A pair prints as "home -2" and "away +2": those are the
+# two sides of one market, and the page shows them on a single row.
+#
+# ADD THE BOOKMAKER after the price and it appears in the table, so you know
 # where to place the bet:
 #
 #     -2    11/10  BoyleSports
 #
-# SEVERAL PRICES ON ONE LINE: paste a whole row of bookmakers and the BEST
-# is taken automatically, not the first:
+# SEVERAL PRICES ON ONE ROW: paste a whole row of bookmakers and the BEST is
+# taken automatically, not the first:
 #
 #     -2    10/11 bet365  11/10 BoyleSports  1/1 Coral
 #
 # Fractional (11/10, 2/5, evs) or decimal (2.10) both work.
 #
-# SIGN CONVENTION: the handicap is from that team's point of view, exactly as
-# oddschecker shows it. "West Ham -2" needs West Ham to win the corner count
-# by 3 or more. Whole lines (-2, -1, 0) PUSH on an exact tie and the stake
-# comes back; half lines (-2.5) cannot push.
+# SETTLEMENT: a whole line returns the stake on an exact tie - "away +2" with
+# the home side winning the corner count by exactly 2 is a push. Half lines
+# (-2.5) cannot push.
 #
-# Delete whole fixture blocks you don't care about — it makes the file much
-# easier to work through.
-# ═════════════════════════════════════════════════════════════════════════
+# Delete whole fixture blocks you do not care about - it makes the file much
+# quicker to work through.
+# =========================================================================
 
 
-# ── E1 Championship Fri 09 Oct 20:00
+# -- E1 Championship Fri 09 Oct 20:00
 West Ham v QPR
 West Ham
 -3
 -2.5
--2
+-2    10/11 bet365  11/10 BoyleSports
 -1.5
 -1
 -0.5
@@ -69,11 +72,11 @@ QPR
 +0.5
 +1
 +1.5
-+2
++2    10/11 bet365
 +2.5
 +3
 
-# ── E1 Championship Sat 10 Oct 12:30
+# -- E1 Championship Sat 10 Oct 12:30
 Charlton v Bristol City
 Charlton
 -3
@@ -104,7 +107,7 @@ Bristol City
 +2.5
 +3
 
-# ── E1 Championship Sat 10 Oct 12:30
+# -- E1 Championship Sat 10 Oct 12:30
 Swansea v Norwich
 Swansea
 -3
@@ -135,7 +138,7 @@ Norwich
 +2.5
 +3
 
-# ── E1 Championship Sat 10 Oct 12:30
+# -- E1 Championship Sat 10 Oct 12:30
 West Brom v Birmingham
 West Brom
 -3
@@ -166,7 +169,7 @@ Birmingham
 +2.5
 +3
 
-# ── E2 League 1     Sat 10 Oct 12:30
+# -- E2 League 1     Sat 10 Oct 12:30
 Notts County v Oxford
 Notts County
 -3
@@ -197,7 +200,7 @@ Oxford
 +2.5
 +3
 
-# ── E2 League 1     Sat 10 Oct 12:30
+# -- E2 League 1     Sat 10 Oct 12:30
 Plymouth v AFC Wimbledon
 Plymouth
 -3
@@ -228,7 +231,7 @@ AFC Wimbledon
 +2.5
 +3
 
-# ── E3 League 2     Sat 10 Oct 12:30
+# -- E3 League 2     Sat 10 Oct 12:30
 Oldham v Accrington
 Oldham
 -3
@@ -259,7 +262,7 @@ Accrington
 +2.5
 +3
 
-# ── E3 League 2     Sat 10 Oct 12:30
+# -- E3 League 2     Sat 10 Oct 12:30
 Swindon v Crewe
 Swindon
 -3
@@ -290,7 +293,7 @@ Crewe
 +2.5
 +3
 
-# ── E1 Championship Sat 10 Oct 15:00
+# -- E1 Championship Sat 10 Oct 15:00
 Blackburn v Cardiff
 Blackburn
 -3
@@ -321,7 +324,7 @@ Cardiff
 +2.5
 +3
 
-# ── E1 Championship Sat 10 Oct 15:00
+# -- E1 Championship Sat 10 Oct 15:00
 Bolton v Stoke
 Bolton
 -3
@@ -352,7 +355,7 @@ Stoke
 +2.5
 +3
 
-# ── E1 Championship Sat 10 Oct 15:00
+# -- E1 Championship Sat 10 Oct 15:00
 Derby v Wrexham
 Derby
 -3
@@ -383,7 +386,7 @@ Wrexham
 +2.5
 +3
 
-# ── E1 Championship Sat 10 Oct 15:00
+# -- E1 Championship Sat 10 Oct 15:00
 Middlesbrough v Wolves
 Middlesbrough
 -3
@@ -414,7 +417,7 @@ Wolves
 +2.5
 +3
 
-# ── E1 Championship Sat 10 Oct 15:00
+# -- E1 Championship Sat 10 Oct 15:00
 Preston v Millwall
 Preston
 -3
@@ -445,7 +448,7 @@ Millwall
 +2.5
 +3
 
-# ── E1 Championship Sat 10 Oct 15:00
+# -- E1 Championship Sat 10 Oct 15:00
 Sheffield United v Lincoln
 Sheffield United
 -3
@@ -476,7 +479,7 @@ Lincoln
 +2.5
 +3
 
-# ── E1 Championship Sat 10 Oct 15:00
+# -- E1 Championship Sat 10 Oct 15:00
 Watford v Burnley
 Watford
 -3
@@ -507,7 +510,7 @@ Burnley
 +2.5
 +3
 
-# ── E2 League 1     Sat 10 Oct 15:00
+# -- E2 League 1     Sat 10 Oct 15:00
 Bradford v Leyton Orient
 Bradford
 -3
@@ -538,7 +541,7 @@ Leyton Orient
 +2.5
 +3
 
-# ── E2 League 1     Sat 10 Oct 15:00
+# -- E2 League 1     Sat 10 Oct 15:00
 Cambridge v Blackpool
 Cambridge
 -3
@@ -569,7 +572,7 @@ Blackpool
 +2.5
 +3
 
-# ── E2 League 1     Sat 10 Oct 15:00
+# -- E2 League 1     Sat 10 Oct 15:00
 Doncaster v Burton
 Doncaster
 -3
@@ -600,7 +603,7 @@ Burton
 +2.5
 +3
 
-# ── E2 League 1     Sat 10 Oct 15:00
+# -- E2 League 1     Sat 10 Oct 15:00
 Huddersfield v Sheffield Weds
 Huddersfield
 -3
@@ -631,7 +634,7 @@ Sheffield Weds
 +2.5
 +3
 
-# ── E2 League 1     Sat 10 Oct 15:00
+# -- E2 League 1     Sat 10 Oct 15:00
 Leicester v Peterboro
 Leicester
 -3
@@ -662,7 +665,7 @@ Peterboro
 +2.5
 +3
 
-# ── E2 League 1     Sat 10 Oct 15:00
+# -- E2 League 1     Sat 10 Oct 15:00
 Mansfield v Bromley
 Mansfield
 -3
@@ -693,7 +696,7 @@ Bromley
 +2.5
 +3
 
-# ── E2 League 1     Sat 10 Oct 15:00
+# -- E2 League 1     Sat 10 Oct 15:00
 Milton Keynes Dons v Reading
 Milton Keynes Dons
 -3
@@ -724,7 +727,7 @@ Reading
 +2.5
 +3
 
-# ── E2 League 1     Sat 10 Oct 15:00
+# -- E2 League 1     Sat 10 Oct 15:00
 Stevenage v Wigan
 Stevenage
 -3
@@ -755,7 +758,7 @@ Wigan
 +2.5
 +3
 
-# ── E2 League 1     Sat 10 Oct 15:00
+# -- E2 League 1     Sat 10 Oct 15:00
 Stockport v Barnsley
 Stockport
 -3
@@ -786,7 +789,7 @@ Barnsley
 +2.5
 +3
 
-# ── E2 League 1     Sat 10 Oct 15:00
+# -- E2 League 1     Sat 10 Oct 15:00
 Wycombe v Luton
 Wycombe
 -3
@@ -817,7 +820,7 @@ Luton
 +2.5
 +3
 
-# ── E3 League 2     Sat 10 Oct 15:00
+# -- E3 League 2     Sat 10 Oct 15:00
 Bristol Rvs v Barnet
 Bristol Rvs
 -3
@@ -848,7 +851,7 @@ Barnet
 +2.5
 +3
 
-# ── E3 League 2     Sat 10 Oct 15:00
+# -- E3 League 2     Sat 10 Oct 15:00
 Cheltenham v Salford
 Cheltenham
 -3
@@ -879,7 +882,7 @@ Salford
 +2.5
 +3
 
-# ── E3 League 2     Sat 10 Oct 15:00
+# -- E3 League 2     Sat 10 Oct 15:00
 Crawley Town v Chesterfield
 Crawley Town
 -3
@@ -910,7 +913,7 @@ Chesterfield
 +2.5
 +3
 
-# ── E3 League 2     Sat 10 Oct 15:00
+# -- E3 League 2     Sat 10 Oct 15:00
 Fleetwood Town v Walsall
 Fleetwood Town
 -3
@@ -941,7 +944,7 @@ Walsall
 +2.5
 +3
 
-# ── E3 League 2     Sat 10 Oct 15:00
+# -- E3 League 2     Sat 10 Oct 15:00
 Newport County v Colchester
 Newport County
 -3
@@ -972,7 +975,7 @@ Colchester
 +2.5
 +3
 
-# ── E3 League 2     Sat 10 Oct 15:00
+# -- E3 League 2     Sat 10 Oct 15:00
 Port Vale v Grimsby
 Port Vale
 -3
@@ -1003,7 +1006,7 @@ Grimsby
 +2.5
 +3
 
-# ── E3 League 2     Sat 10 Oct 15:00
+# -- E3 League 2     Sat 10 Oct 15:00
 Rotherham v Gillingham
 Rotherham
 -3
@@ -1034,7 +1037,7 @@ Gillingham
 +2.5
 +3
 
-# ── E3 League 2     Sat 10 Oct 15:00
+# -- E3 League 2     Sat 10 Oct 15:00
 Shrewsbury v Exeter
 Shrewsbury
 -3
@@ -1065,7 +1068,7 @@ Exeter
 +2.5
 +3
 
-# ── E3 League 2     Sat 10 Oct 15:00
+# -- E3 League 2     Sat 10 Oct 15:00
 Tranmere v Rochdale
 Tranmere
 -3
@@ -1096,7 +1099,7 @@ Rochdale
 +2.5
 +3
 
-# ── E3 League 2     Sat 10 Oct 15:00
+# -- E3 League 2     Sat 10 Oct 15:00
 York v Northampton
 York
 -3
@@ -1127,7 +1130,7 @@ Northampton
 +2.5
 +3
 
-# ── E1 Championship Sun 11 Oct 12:00
+# -- E1 Championship Sun 11 Oct 12:00
 Southampton v Portsmouth
 Southampton
 -3

@@ -53,10 +53,28 @@ FIXTURES_CSV = RAW_DIR / "fixtures.csv"
 
 BETTING_LEAGUES: list[str] = ["E1", "E2", "E3"]
 
-# Handicap lines to price, in corners. Whole lines PUSH (a tie returns the
-# stake, per Jon), half lines cannot push. Kept to +/-3: beyond that the
-# bucket probabilities get thin and the >=+5 calibration miss recorded in
-# NOTES.md bites directly.
+# Whole-line settlement: a tie RETURNS THE STAKE (Jon, confirmed twice).
+# Worked through on his example -- backing QPR at +3 wins if QPR take 4 or
+# more extra corners, the stake comes back on exactly 3, and it loses on 2 or
+# fewer. So whole lines push and half lines cannot.
+#
+# Noted once and not acted on: the scraped oddschecker ladder does not price
+# coherently under push semantics (QPR +4 at 1.533 against +3.5 at 1.455 --
+# identical wins, some losses becoming pushes, yet longer). Either that grid
+# labels its lines differently from this convention or its half-lines come
+# from a neighbouring market. It affects how a SCRAPED price is interpreted,
+# not the settlement maths here, and the paste path is unaffected because the
+# line and price are read off the same row by eye.
+CORNER_HANDICAP_PUSHES_ON_TIE: bool = True
+
+# Handicap lines to price, as a line on the corner DIFFERENCE (home - away).
+# A bet on line L wins when diff > L, so a more positive L demands more home
+# corners and a negative L is a head start for the home side. One signed
+# ladder covers both directions, which is why there is no separate away list:
+# backing the away team is taking a negative line.
+#
+# Kept to +/-3: beyond that the bucket probabilities get thin and the >=+5
+# calibration miss recorded in NOTES.md bites directly.
 HANDICAP_LINES: list[float] = [
     -3.0, -2.5, -2.0, -1.5, -1.0, -0.5,
      0.0,

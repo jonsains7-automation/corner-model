@@ -5,18 +5,15 @@ Update this file whenever a question is opened or closed — do not let it drift
 
 ## Open
 
-- **≥+5 tail: diagnosed, partly fixed, residual accepted — awaiting a
-  decision on the training window.** (2026-10-09) Full chain of evidence in
-  the Resolved section below. Short version: the cause is **two
-  behind-closed-doors COVID seasons inside `TRAIN_SEASONS`**, not the copula.
-  Dropping 2021 and 2122 from the fit improves the gap bias, the tail miss
-  *and* mean RPS simultaneously, but it changes a split documented in
-  `claude.md`, so it is not applied yet. Options on the table: hard exclusion,
-  recency weighting, or an explicit crowd/season term. **Decision needed from
-  Jon before `TRAIN_SEASONS` changes.**
+- **≥+5 tail: residual of about −2.1pp accepted, not closed.** (2026-10-09,
+  updated 2026-10-13) The cause was **two behind-closed-doors COVID seasons
+  inside `TRAIN_SEASONS`**, not the copula — full chain of evidence in the
+  Resolved section below. Jon chose hard exclusion, which is applied:
+  `TRAIN_SEASONS` is now 1718/1819/1920/2223. Recency weighting and an
+  explicit crowd term were the alternatives considered and not taken.
 
-  Residual after the best window: tail miss −0.0214 (from −0.0268), gap bias
-  −0.1445 (from −0.2337). Not closed. Part of the remainder is that the
+  Residual after that window: tail miss −0.0213, gap bias −0.1445 (from
+  −0.2337). Not closed. Part of the remainder is that the
   validation season itself is an outlier — 2023-24's gap of 1.099 is the
   highest of any season in the dataset, so a model fit on anything else is
   biased low against it almost by definition. Chasing that last piece by
@@ -54,34 +51,27 @@ Update this file whenever a question is opened or closed — do not let it drift
   then run `fetch_corner_ladder(..., use_cache=False)` and check the −2 line.
   Expect the negative lines to appear only after the scoped `_show_more` runs.
 
-- **The scraped away-side ladder is mis-paired; a +30% flag was fictional.**
-  (2026-10-09) The first real value flags the interface produced were QPR +3
-  at +30.3% and QPR +2.5 at +12.0%. Both were artefacts. The scraped away
-  column is **not monotonic in the handicap**: +3 came out at 1.833 against
-  +2.5 at 1.727, and +4 at 1.533 against +3.5 at 1.455. A larger head start
-  cannot pay more, so a line label is paired with the wrong price.
+- **Scraped away-side prices are not yet trustworthy; cause unresolved.**
+  (2026-10-13) The scraped QPR column does not price monotonically under the
+  confirmed push convention: +4 at 1.533 against +3.5 at 1.455, and +3 at
+  1.833 against +2.5 at 1.727. Under push a whole line strictly dominates the
+  half line below it (identical wins, some losses become pushes), so it must
+  be the shorter price, and it is not.
 
-  The home column had **zero** violations, which localises it: in the DOM the
-  home column renders in clean line order (+5,+4,+3,+2,+1) while the away
-  column is jumbled (+5,+3.5,+4,+2.5,+3) — ascending by *price*, not by line.
-  `_RE_BET` pairs each `MarketExpanderBetName` with the `<button>` that
-  immediately follows it, which is evidently not the right association for
-  that column. Either extra markup separates them for half-lines, or the two
-  half-lines belong to a different corner handicap market (2-way vs 3-way)
-  that oddschecker renders into the same grid.
+  The parse is *not* at fault -- the raw markup pairs each
+  `MarketExpanderBetName` with the button immediately following it inside one
+  `MarketExpanderBetWrapper`, and the home column (which renders in line
+  order) has no inversions at all. So either that grid labels its lines by a
+  different convention than the one in use here, or its half-lines are drawn
+  from a neighbouring market. The cached expanded page holds the markup needed
+  to settle it, so diagnosing costs no further requests.
 
-  **Not yet diagnosed** — it needs the expanded away column's raw markup read
-  carefully, which the cached expanded page already contains, so it costs no
-  further requests. Until then, treat scraped away-side prices as unreliable;
-  the paste path is unaffected because a human reads the line and price off
-  the same row.
-
-  Guard added so this cannot silently cost money again:
-  `betting.monotonicity_violations` / `suspect_lines`, called by the
-  interface, which logs which selections are inconsistent and **suppresses
-  value flags on both members of every inverted pair** (the inversion says one
-  is wrong without saying which). Verified against the real prices: 2 flags
-  became 0. Tested in `tests/test_betting.py`.
+  A monotonicity guard was added and then **removed**: its first form compared
+  raw adjacent lines, which is wrong because two lines can share a win set,
+  and it fired on a coherent ladder. A correct check must compare by (win set,
+  whether the line can push), which was not worth carrying half-built. Until
+  the grid is understood, prefer the paste path -- a human reads the line and
+  its price off the same row, so the ambiguity cannot arise.
 
 - **Bookmaker name is not captured by the scraper.** The best-odds grid shows
   the price but not who offers it; that needs the per-selection panel, a click
@@ -106,6 +96,91 @@ Update this file whenever a question is opened or closed — do not let it drift
   those cells to refresh.
 
 ## Resolved
+
+- **Handicap convention settled, and the ladder rebuilt around it.**
+  (2026-10-13) Jon's convention, worked through on his own example: a team at
+  `+L` has an L-corner head start, so backing QPR +2 wins if the home side
+  wins the corner count by 1 or fewer (or QPR lead), the **stake is returned**
+  if the home side wins it by exactly 2, and it loses at 3 or more. Whole
+  lines push, half lines cannot.
+
+  Two wrong turns on the way, both reverted: an earlier reading mirrored the
+  direction, and the market's own prices briefly suggested a 3-way market
+  where the tie is a separate backable selection (bet365 does list "Tie +2" at
+  7/1). Jon confirmed push twice, so push stands, recorded in
+  `CORNER_HANDICAP_PUSHES_ON_TIE`. The price-coherence oddity that prompted
+  the detour is logged as an open item against the *scraper*, not the maths.
+
+  Fair odds take the push out of the book: `(W+L)/W`, i.e.
+  `1/P(win | not a push)`. The naive `1/P(win)` counts a stake return as a
+  loss, overstates fair odds on every whole line and would suppress real
+  value. Worked example, QPR +2 off the live model: W=55.13%, push=9.70%,
+  L=35.17%, so fair = 0.9030/0.5513 = **1.64**, not 1.81.
+
+  `price_ladder` now returns **one row per line with both sides on it**, and
+  the interface has no side column: a pair prints as "home -L" and "away +L",
+  the two halves of row L. Paste entry still takes the handicap as the
+  bookmaker writes it, per team, and maps it onto the row (home's sign
+  flipped, away's kept), so nothing needs converting by hand.
+
+  Verified end to end on the real West Ham v QPR prices: QPR +2 at 10/11 flags
+  at +16.6% against fair 1.64, while West Ham -2 at 11/10 correctly does not
+  flag against fair 2.57. 71 tests pass.
+
+- **Rolling form ignores division, which distorts promoted and relegated
+  sides.** (2026-10-13) `_team_rolling` groups by team only, so a form window
+  crosses a division change untouched, and the `C(league)` fixed effect only
+  shifts the overall corner rate by about 1% (E0 +0.046 vs E1 +0.036). It does
+  nothing about a relegated side's strength *relative to weaker opposition*,
+  which is the part that matters.
+
+  West Ham, worst affected this round: 342 of their 350 matches are Premier
+  League, so their r20 window is 12 PL plus 8 Championship. Net corner
+  difference was **-1.17** across those PL games and **+1.88** across the
+  Championship ones; the model works from the blend, about **0**. It therefore
+  understates them by roughly 1.8 corners of net difference, and the predicted
+  distribution should sit further right than it does.
+
+  17 of the 72 teams in the round have a mixed-league window (worst: Bromley,
+  Lincoln, Oxford, Cardiff, Wolves, Burnley). It self-corrects as the season
+  runs -- by about match 20 the window is single-division -- so the bias is
+  transient but at its maximum now.
+
+  Not fixed, deliberately: a league-transition adjustment is a feature change,
+  and rule 1 wants a leakage comment and a measured RPS result first. The
+  interface marks affected fixtures "mixed division" and
+  `interface.mixed_league_teams()` identifies them, so they can be skipped.
+
+- **Current per-bucket calibration.** (2026-10-13) Validation 2023-24,
+  n=3368, post-COVID-exclusion training window:
+
+  | bucket | predicted | observed | miss |
+  |---|---|---|---|
+  | <=-5 | 9.80% | 10.36% | -0.57pp |
+  | -4 | 4.55% | 4.19% | +0.37pp |
+  | -3 | 5.95% | 5.61% | +0.34pp |
+  | -2 | 7.30% | 6.83% | +0.47pp |
+  | -1 | 8.62% | 8.08% | +0.54pp |
+  | 0 | 9.46% | 8.79% | +0.67pp |
+  | +1 | 9.80% | 9.80% | 0.00pp |
+  | +2 | 9.36% | 9.20% | +0.16pp |
+  | +3 | 8.34% | 8.46% | -0.12pp |
+  | +4 | 7.05% | 6.77% | +0.28pp |
+  | >=+5 | 19.78% | 21.91% | **-2.13pp** |
+
+  Both tails are light and the centre-left heavy: the model is slightly too
+  narrow and too conservative about large home-corner wins. Practical reading
+  -- push the >=+5 region up, take it out of the -1/0 middle, leave the rest.
+  The tail figures are aggregates, so how the 2.13pp distributes across
+  +5..>=+9 individually is unmeasured.
+
+- **ingest crashed on any non-season file in data/raw/.** (2026-10-13)
+  `build_matches` globbed `*.csv` and split the stem on `_` for league and
+  season, so `fixtures.csv` -- which the fixtures feed writes into the same
+  directory -- raised "not enough values to unpack" and killed the stage.
+  Latent since the fixtures feed was added; it would have broken every future
+  data refresh. Non-season files are now skipped.
+
 
 - **How to read the oddschecker corner handicap ladder.** (2026-10-09)
   Established against the live West Ham v QPR page at a cost of ~8 page loads

@@ -18,8 +18,7 @@ import pytest
 
 from src.betting import (
     Settlement, book_percentage, decimal_to_fractional, fractional_to_decimal,
-    monotonicity_violations, price_line, price_ladder, settle_line,
-    suspect_lines,
+    price_line, price_ladder, settle_line,
 )
 
 
@@ -221,68 +220,6 @@ def test_worked_example_from_the_oddschecker_page():
     assert row_best["bookmaker"] == "BoyleSports"
 
 
-# ── Monotonicity guard ───────────────────────────────────────────────────
-
-def test_monotonic_ladder_has_no_violations():
-    """A sane ladder: more generous handicap, shorter price."""
-    entries = [
-        {"side": "home", "line": -2.0, "best_decimal": 2.60},
-        {"side": "home", "line": -1.0, "best_decimal": 2.00},
-        {"side": "home", "line": 0.0, "best_decimal": 1.60},
-        {"side": "home", "line": 1.0, "best_decimal": 1.30},
-    ]
-    assert monotonicity_violations(entries) == []
-    assert suspect_lines(entries) == set()
-
-
-def test_detects_the_real_inversion_found_on_2026_10_09():
-    """These are the actual scraped QPR prices that produced a fictional +30%
-    flag: +3 longer than +2.5, and +4 longer than +3.5. A bigger head start
-    cannot pay more, so the line/price pairing must be wrong."""
-    entries = [
-        {"side": "away", "line": 5.0, "best_decimal": 1.350},
-        {"side": "away", "line": 3.5, "best_decimal": 1.455},
-        {"side": "away", "line": 4.0, "best_decimal": 1.533},
-        {"side": "away", "line": 2.5, "best_decimal": 1.727},
-        {"side": "away", "line": 3.0, "best_decimal": 1.833},
-    ]
-    violations = monotonicity_violations(entries)
-    assert len(violations) == 2
-    # Both members of each inverted pair are distrusted: the inversion says
-    # one is wrong without saying which.
-    assert suspect_lines(entries) == {
-        ("away", 2.5), ("away", 3.0), ("away", 3.5), ("away", 4.0)}
-
-
-def test_sides_are_checked_independently():
-    """A clean home ladder must not be condemned by a broken away one."""
-    entries = [
-        {"side": "home", "line": -1.0, "best_decimal": 2.00},
-        {"side": "home", "line": 0.0, "best_decimal": 1.60},
-        {"side": "away", "line": 2.5, "best_decimal": 1.70},
-        {"side": "away", "line": 3.0, "best_decimal": 1.90},
-    ]
-    assert suspect_lines(entries) == {("away", 2.5), ("away", 3.0)}
-
-
-def test_equal_prices_are_not_a_violation():
-    """Adjacent lines can legitimately share a price."""
-    entries = [
-        {"side": "home", "line": -1.0, "best_decimal": 1.80},
-        {"side": "home", "line": 0.0, "best_decimal": 1.80},
-    ]
-    assert monotonicity_violations(entries) == []
-
-
-def test_unpriced_entries_are_ignored():
-    entries = [
-        {"side": "home", "line": -1.0, "best_decimal": 2.00},
-        {"side": "home", "line": 0.0, "best_decimal": None},
-        {"side": "home", "line": 1.0, "best_decimal": 1.30},
-    ]
-    assert monotonicity_violations(entries) == []
-
-
 # ── Book percentage ──────────────────────────────────────────────────────
 
 def test_book_percentage_detects_margin_and_arbitrage():
@@ -293,23 +230,64 @@ def test_book_percentage_detects_margin_and_arbitrage():
 
 # ── Ladder ───────────────────────────────────────────────────────────────
 
-def test_price_ladder_covers_both_sides_and_skips_unresolvable():
+def test_ladder_has_one_row_per_line_with_both_sides():
+    """No side column: each row carries both selections of that line."""
     table = make_table({-3: 0.05, -2: 0.1, -1: 0.15, 0: 0.2,
                         1: 0.2, 2: 0.15, 3: 0.1, 4: 0.05})
-    lines = [-3.0, -2.0, -1.0, 0.0, 1.0, 2.0, 3.0]
+    lines = [-2.0, -1.0, 0.0, 1.0, 2.0]
     df = price_ladder(table, lines)
-    assert set(df["side"]) == {"home", "away"}
-    assert len(df) == 2 * len(lines)
-    assert (df["p_win"] + df["p_push"] + df["p_lose"]).apply(
-        lambda v: abs(v - 1.0) < 1e-9).all()
+    assert len(df) == len(lines)
+    assert "side" not in df.columns
+    assert {"line", "p_home", "p_push", "p_away",
+            "fair_home", "fair_away"} <= set(df.columns)
+    # Every row is a complete 2-way market plus its push.
+    total = df["p_home"] + df["p_push"] + df["p_away"]
+    assert (total - 1.0).abs().max() == pytest.approx(0.0, abs=1e-9)
 
 
-def test_price_ladder_attaches_prices_to_the_right_selection():
+def test_ladder_rows_are_descending_and_whole_lines_push():
+    table = make_table({-3: 0.05, -2: 0.1, -1: 0.15, 0: 0.2,
+                        1: 0.2, 2: 0.15, 3: 0.1, 4: 0.05})
+    df = price_ladder(table, [-1.0, -0.5, 0.0, 0.5, 1.0])
+    assert list(df["line"]) == [1.0, 0.5, 0.0, -0.5, -1.0]
+    whole = df[df["line"] % 1 == 0]
+    half = df[df["line"] % 1 != 0]
+    assert (whole["p_push"] > 0).all()
+    assert (half["p_push"] == 0).all()
+
+
+def test_ladder_home_side_shortens_as_the_line_falls():
+    """A lower line is easier for the home side, so its price must not rise."""
+    table = make_table({-3: 0.05, -2: 0.1, -1: 0.15, 0: 0.2,
+                        1: 0.2, 2: 0.15, 3: 0.1, 4: 0.05})
+    df = price_ladder(table, [-2.0, -1.0, 0.0, 1.0, 2.0])
+    fair = list(df.sort_values("line")["fair_home"])
+    assert fair == sorted(fair)      # ascending with the line
+
+
+def test_ladder_attaches_prices_to_the_right_side_of_the_right_row():
+    """Keys are (side, row). 'home -2' and 'away +2' are both row +2."""
     table = make_table({0: 0.4, 2: 0.3, 3: 0.2, 4: 0.1})
-    prices = {("home", -2.0): (2.10, "BoyleSports")}
-    df = price_ladder(table, [-2.0, -1.0], prices=prices)
-    hit = df[(df["side"] == "home") & (df["line"] == -2.0)].iloc[0]
-    assert hit["bookmaker"] == "BoyleSports"
-    assert hit["best_decimal"] == pytest.approx(2.10)
-    # Everything else has no price attached.
-    assert df["bookmaker"].fillna("").eq("").sum() == len(df) - 1
+    prices = {("home", 2.0): (2.10, "BoyleSports"),
+              ("away", 2.0): (1.80, "Coral")}
+    df = price_ladder(table, [2.0, 1.0], prices=prices)
+    row = df[df["line"] == 2.0].iloc[0]
+    assert row["best_home"] == pytest.approx(2.10)
+    assert row["book_home"] == "BoyleSports"
+    assert row["best_away"] == pytest.approx(1.80)
+    assert row["book_away"] == "Coral"
+    # The unpriced row carries no price columns populated.
+    other = df[df["line"] == 1.0].iloc[0]
+    assert pd.isna(other.get("best_home"))
+
+
+def test_ladder_value_direction_is_longer_than_fair():
+    table = make_table({0: 0.4, 2: 0.3, 3: 0.2, 4: 0.1})
+    fair = price_ladder(table, [2.0]).iloc[0]["fair_home"]
+    longer = price_ladder(table, [2.0],
+                          prices={("home", 2.0): (fair * 1.2, "X")}).iloc[0]
+    shorter = price_ladder(table, [2.0],
+                           prices={("home", 2.0): (fair * 0.8, "X")}).iloc[0]
+    assert bool(longer["value_home"]) is True
+    assert longer["edge_home"] == pytest.approx(20.0, abs=1e-6)
+    assert bool(shorter["value_home"]) is False

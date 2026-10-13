@@ -43,6 +43,8 @@ from fractions import Fraction
 import numpy as np
 import pandas as pd
 
+from src.config import CORNER_HANDICAP_PUSHES_ON_TIE
+
 log = logging.getLogger(__name__)
 
 # Model bucket labels that absorb the tails, from predict.py.
@@ -123,50 +125,6 @@ class Settlement:
     def expected_value(self, decimal_odds: float) -> float:
         """EV per 1 staked. A push returns the stake, contributing 0."""
         return self.p_win * (decimal_odds - 1.0) - self.p_lose
-
-
-def monotonicity_violations(
-    entries: list[dict],
-) -> list[tuple[dict, dict]]:
-    """Adjacent handicap lines on one side whose prices are inverted.
-
-    On a given team, a larger (more generous) handicap must be at least as
-    likely to win, so its price must be no longer. A ladder where it is longer
-    is internally inconsistent, and the usual cause is a line label paired
-    with the wrong price -- a parsing fault, not an inefficiency.
-
-    This matters because such a pair produces a large, entirely fictional
-    "edge" against the model, which is precisely the shape of a flag that
-    loses money. Found in the wild on 2026-10-09: a scraped ladder showed
-    QPR +3 at 1.833 against +2.5 at 1.727 and generated a +30% flag.
-
-    Returns the offending (lower_line, higher_line) pairs.
-    """
-    out: list[tuple[dict, dict]] = []
-    for side in ("home", "away"):
-        ladder = sorted(
-            (e for e in entries
-             if e.get("side") == side and e.get("best_decimal")),
-            key=lambda e: float(e["line"]),
-        )
-        for lower, higher in zip(ladder, ladder[1:]):
-            if float(higher["best_decimal"]) > float(lower["best_decimal"]):
-                out.append((lower, higher))
-    return out
-
-
-def suspect_lines(entries: list[dict]) -> set[tuple[str, float]]:
-    """(side, line) keys implicated in a monotonicity violation.
-
-    Both members of an inverted pair are returned: the inversion says one of
-    them is wrong without saying which, so neither should be trusted to flag
-    value.
-    """
-    keys: set[tuple[str, float]] = set()
-    for lower, higher in monotonicity_violations(entries):
-        for e in (lower, higher):
-            keys.add((e["side"], float(e["line"])))
-    return keys
 
 
 def _bucket_to_bounds(label: str) -> tuple[float, float]:
@@ -284,30 +242,57 @@ def price_ladder(
     lines: list[float],
     prices: dict[tuple[str, float], tuple[float, str]] | None = None,
 ) -> pd.DataFrame:
-    """Price every line on both sides.
+    """One row per handicap line, carrying both sides of that line.
+
+    The line is written from the home side's point of view, so a positive line
+    demands that many more home corners and a negative line is a head start
+    for the home team. Both selections live on the same row, which is why
+    there is no side column: "away +L" is simply the other side of row L.
+
+    Settlement on row L, with diff = home corners - away corners:
+
+        home side wins when diff > L       away side wins when diff < L
+        push (stake returned) when diff == L; half lines cannot push
+
+    So on row +2 the away side is the familiar "away +2": the away team has a
+    2-corner head start, and the home team winning the count by exactly 2
+    returns the stake.
+
+    Fair prices remove the push from the book -- (W+L)/W per side, i.e.
+    1/P(that side | not a push). The naive 1/P treats a stake return as a
+    loss and overstates both prices.
 
     Args:
-        table: `predict_match` output.
-        lines: handicaps to price, e.g. [-3, -2.5, ..., +3].
-        prices: optional {(side, line): (decimal_odds, bookmaker)} where side
-            is 'home' or 'away'.
-
-    Lines the model cannot resolve (those landing in an open-ended tail
-    bucket) are skipped with a warning rather than failing the whole ladder --
-    one unresolvable line should not deny a price on the other twenty.
+        prices: optional {(side, line): (decimal_odds, bookmaker)}, entered as
+            the bookmaker writes it.
     """
     prices = prices or {}
     rows = []
-    for on_home in (True, False):
-        side = "home" if on_home else "away"
-        for line in lines:
-            best = prices.get((side, line))
-            try:
-                rows.append(price_line(
-                    table, line, on_home,
-                    best_decimal=best[0] if best else None,
-                    bookmaker=best[1] if best else None,
-                ))
-            except ValueError as exc:
-                log.warning("skipping %s %+g: %s", side, line, exc)
+    for line in sorted(lines, reverse=True):
+        try:
+            home = settle_line(table, -line, on_home=True)
+            away = settle_line(table, line, on_home=False)
+        except ValueError as exc:
+            log.warning("skipping line %+g: %s", line, exc)
+            continue
+
+        row = {
+            "line": line,
+            "p_home": home.p_win,
+            "p_push": home.p_push,
+            "p_away": away.p_win,
+            "fair_home": home.fair_decimal_odds,
+            "fair_away": away.fair_decimal_odds,
+        }
+        for side, s in (("home", home), ("away", away)):
+            got = prices.get((side, line))
+            if not got:
+                continue
+            best, book = got
+            row[f"best_{side}"] = best
+            row[f"book_{side}"] = book
+            row[f"edge_{side}"] = 100.0 * (best / s.fair_decimal_odds - 1.0)
+            row[f"value_{side}"] = best > s.fair_decimal_odds
+            row[f"ev_{side}"] = s.expected_value(best)
+        rows.append(row)
     return pd.DataFrame(rows)
