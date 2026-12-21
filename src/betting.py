@@ -20,7 +20,7 @@ harder to beat than it is and *suppresses genuine value*. Half lines, having
 no push, keep the plain `1 / P(win)`.
 
 **2. The sign convention.** The model's difference is always HC - AC, home
-minus away (confirmed in NOTES.md). So:
+minus away (confirmed in QUESTIONS.md). So:
 
     "Home -L" wins when  diff >  L     (home must win by more than L)
     "Away +L" wins when  diff < -L  ... no:

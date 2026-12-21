@@ -98,3 +98,25 @@ Log every model's metrics to `output/metrics.json` with a run label.
 - Docstrings only where the intent isn't obvious from the name
 - No `print` in modules — use `logging`
 - Fail loudly on unexpected data shapes; no silent `.fillna(0)`
+
+## Learning mode (added 2026-10-13)
+I am using this project to become an expert, not just to get output. These
+rules sit alongside the rules above; where they conflict, these win.
+
+1. Before writing any modelling or data code, state in 3–6 bullets what you
+   are about to do, the alternatives you considered, and why this choice.
+   Wait for my OK.
+2. Before running any experiment, ask me for my predicted result (metric and
+   direction). Record my prediction and the actual result in
+   `LEARNING_LOG.md` (create it if missing), alongside the run label used in
+   `output/metrics.json`.
+3. After each stage, write a 10-line "What I did and why" in plain English,
+   then ask me two questions that test whether I understood the key decision.
+4. Flag every place where leakage, train/serve skew or a silent assumption
+   could enter — in addition to the leakage comments rule 1 already requires.
+5. Never silently change a metric, a split strategy, the training window or a
+   hyperparameter. Say so first.
+6. When I ask "explain", explain the maths, not just the code — this
+   overrides "do not explain basic statistics" for that answer.
+7. Keep `DECISIONS.md`: one line per modelling decision, dated, with the
+   reason. Back-fill it from this file's dated exceptions on first use.

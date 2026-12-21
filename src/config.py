@@ -74,7 +74,7 @@ CORNER_HANDICAP_PUSHES_ON_TIE: bool = True
 # backing the away team is taking a negative line.
 #
 # Kept to +/-3: beyond that the bucket probabilities get thin and the >=+5
-# calibration miss recorded in NOTES.md bites directly.
+# calibration miss recorded in QUESTIONS.md bites directly.
 HANDICAP_LINES: list[float] = [
     -3.0, -2.5, -2.0, -1.5, -1.0, -0.5,
      0.0,
@@ -121,7 +121,7 @@ ODDS_HEADED = True               # headless Chrome is markedly easier to
 # was 0.459 in 2020-21 and 0.781 in 2021-22, against ~0.98 in every normal
 # season. Those two were a third of the training data and dragged the fitted
 # home effect down by ~0.23 corners, which showed up as the >=+5 bucket
-# underestimate logged in NOTES.md -- P(diff>=5) tracks the seasonal gap
+# underestimate logged in QUESTIONS.md -- P(diff>=5) tracks the seasonal gap
 # almost exactly.
 #
 # Excluding them improves gap bias (-0.2337 -> -0.1445), tail miss

@@ -39,7 +39,7 @@ log = logging.getLogger(__name__)
 N_BINS = 5
 
 # Bucket edges matching evaluate._CAL_LABELS, so the ">=+5" figure here is the
-# same quantity as the one recorded in NOTES.md.
+# same quantity as the one recorded in QUESTIONS.md.
 TAIL_THRESHOLD = 5
 
 
