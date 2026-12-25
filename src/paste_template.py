@@ -26,7 +26,7 @@ log = logging.getLogger(__name__)
 
 DIV_NAMES = {"E1": "Championship", "E2": "League 1", "E3": "League 2"}
 
-PY = r'& "C:\Users\jonsa\Miniconda3\envs\corner-model\python.exe"'
+PY = "uv run python"
 
 HEADER = """\
 # =========================================================================

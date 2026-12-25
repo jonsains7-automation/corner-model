@@ -22,3 +22,6 @@ data/odds_cache/
 
 # Backup the template generator writes before overwriting the odds sheet.
 data/pasted_odds.txt.bak
+
+# uv virtual environment: rebuild with `uv sync`. Never commit it.
+.venv/

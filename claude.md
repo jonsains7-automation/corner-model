@@ -15,6 +15,12 @@ or Python idioms. Do explain non-obvious modelling choices.
 - pandas, numpy, scipy, statsmodels, lightgbm, matplotlib
 - No notebooks in src/ — plain .py modules, importable and testable
 - pytest for tests
+- duckdb, jupyterlab (added 2026-12-22)
+- Environment: uv (`pyproject.toml` + `uv.lock`, venv in `.venv/`). Run
+  everything as `uv run python -m src <stage>`; tests as `uv run pytest`.
+  Replaces the conda env and `requirements.txt` (2026-12-22); pandas is
+  held below 3 to match what the conda env ran.
+- Dev tools: ruff (lint) via pre-commit on every commit
 
 ## Project structure
 ```
@@ -107,8 +113,8 @@ rules sit alongside the rules above; where they conflict, these win.
    are about to do, the alternatives you considered, and why this choice.
    Wait for my OK.
 2. Before running any experiment, ask me for my predicted result (metric and
-   direction). Record my prediction and the actual result in
-   `LEARNING_LOG.md` (create it if missing), alongside the run label used in
+   direction). Record my prediction and the actual result in `NOTES.md`,
+   under the current session's entry, alongside the run label used in
    `output/metrics.json`.
 3. After each stage, write a 10-line "What I did and why" in plain English,
    then ask me two questions that test whether I understood the key decision.

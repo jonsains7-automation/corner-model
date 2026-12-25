@@ -1,0 +1,13 @@
+# Checks that run on the files in each `git commit`. Set up with:
+#   uv run pre-commit install
+# Run on everything by hand with:
+#   uv run pre-commit run --all-files
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.8  # keep in step with ruff in uv.lock
+    hooks:
+      # Lint only. `--fix` applies safe fixes; the commit still stops so you
+      # can review them, then `git add` and commit again. `ruff-format` is
+      # left out until the existing code has been formatted in one go.
+      - id: ruff-check
+        args: [--fix]
