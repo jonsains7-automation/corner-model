@@ -110,6 +110,10 @@ Before any work, read: the latest section of `NOTES.md`, the Open section of
 `QUESTIONS.md`, and any `LEARNING_LOG.md` entry whose Actual is still blank.
 Don't read the full history unless the task needs it.
 
+`MY_NOTES.md` is Jon's own file. Read it freely, but never edit, rewrite,
+reformat, move or delete it, even when asked to tidy or update "the notes".
+If something there looks wrong or out of date, say so in chat.
+
 ## Learning mode (added 2026-10-13)
 I am using this project to become an expert, not just to get output. These
 rules sit alongside the rules above; where they conflict, these win.
