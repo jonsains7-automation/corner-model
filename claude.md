@@ -105,6 +105,11 @@ Log every model's metrics to `output/metrics.json` with a run label.
 - No `print` in modules — use `logging`
 - Fail loudly on unexpected data shapes; no silent `.fillna(0)`
 
+## Session start
+Before any work, read: the latest section of `NOTES.md`, the Open section of
+`QUESTIONS.md`, and any `LEARNING_LOG.md` entry whose Actual is still blank.
+Don't read the full history unless the task needs it.
+
 ## Learning mode (added 2026-10-13)
 I am using this project to become an expert, not just to get output. These
 rules sit alongside the rules above; where they conflict, these win.
@@ -113,9 +118,10 @@ rules sit alongside the rules above; where they conflict, these win.
    are about to do, the alternatives you considered, and why this choice.
    Wait for my OK.
 2. Before running any experiment, ask me for my predicted result (metric and
-   direction). Record my prediction and the actual result in `NOTES.md`,
-   under the current session's entry, alongside the run label used in
-   `output/metrics.json`.
+   direction). Record my prediction and the actual result in
+   `LEARNING_LOG.md`, one numbered entry per experiment, alongside the run
+   label used in `output/metrics.json`. The prediction and the run may fall
+   in different sessions; `NOTES.md` refers to experiments by number only.
 3. After each stage, write a 10-line "What I did and why" in plain English,
    then ask me two questions that test whether I understood the key decision.
 4. Flag every place where leakage, train/serve skew or a silent assumption

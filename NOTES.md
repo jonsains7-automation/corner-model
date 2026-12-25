@@ -9,7 +9,10 @@ same numbered sub-headings, so `4.3` always means "session 4, what I learned".
 
 Other logs in this folder:
 - `QUESTIONS.md`: open and resolved modelling questions, in full detail.
-- `LEARNING_LOG.md`: experiment predictions vs actual results.
+- `LEARNING_LOG.md`: experiment predictions vs actual results, one numbered
+  entry per experiment. Sessions here refer to them by number only (e.g.
+  "ran Experiment 001, see LEARNING_LOG"), so the predictions and results
+  stay together in one place.
 
 ## Index
 
